@@ -42,17 +42,38 @@ pub const BRAND_UPDATE_URL: &str = "https://api.hdmp.cn/version/latest";
 
 `res/rpm.spec`、`res/rpm-flutter.spec`、`res/rpm-flutter-suse.spec`、`flatpak/com.rustdesk.RustDesk.metainfo.xml`、`.github/workflows/flutter-build.yml`。
 
-### D 类 — 品牌残留（**尚未处理，待产品名确定**）
+### D 类 — 品牌重命名（产品名已定：**RemoteDesk**，2026-12-23）
 
-这些不影响功能，但会让成品露馅，需要在产品名定稿后统一处理：
+产品名定为 `RemoteDesk`。实现方式刻意选择了**上游已有的自定义客户端机制**，
+而不是逐个字符串硬改：
 
+| 改动 | 位置 | 效果 |
+|---|---|---|
+| `APP_NAME` 默认值 → `RemoteDesk` | `libs/hbb_common/src/config.rs` | 配置目录（`%APPDATA%\RemoteDesk`）、窗口标题、Windows 服务名、URI scheme（`remotedesk://`）全部跟随 |
+| — | 同上 | `crate::common::is_custom_client()` 变为 **true**（上游用 `APP_NAME != "RustDesk"` 判定），于是**官方更新通道自动关闭**、Pro 升级引导隐藏 |
+| — | `src/lang.rs` | 上游已有逻辑：非官方客户端会把翻译文案里的 "RustDesk" 全部替换成 app name，所以 24 种语言的 UI 文案**不需要逐条改** |
+| `BINARY_NAME` → `RemoteDesk` | `flutter/windows/CMakeLists.txt` | 产物 `RemoteDesk.exe` |
+| ProductName / CompanyName / OriginalFilename | `flutter/windows/runner/Runner.rc` | Windows 文件属性 |
+| 窗口类名兜底值 | `flutter/windows/runner/main.cpp` | 单实例查找用的窗口名 |
+| 标题栏文字 | `flutter/lib/desktop/widgets/tabbar_widget.dart` | 托盘页标题 |
+| 打包器默认入口 | `libs/portable/generate.py`、`build.py` | 便携版打包指向 `RemoteDesk.exe` |
+| 深链 scheme 测试 | `flutter/test/uri_login_method_test.dart` | `remotedesk://` |
+
+**仍然保留上游品牌标识**（Phase 1 有意不动，改动风险与收益不匹配）：
+
+- crate 名 `librustdesk` / DLL 名 `librustdesk.dll` —— 被 `src/client.rs`、`flutter/windows/runner/main.cpp`、
+  `libs/scrap` 等多处硬编码，改名要动 ABI 层
+- macOS bundle id `com.carriez.rustdesk` 与 launchd label —— `src/platform/macos.rs` 里**硬编码**了
+  10 处 `com.carriez.*`，只改 `config::ORG` 会直接把 macOS 的 launchd 打崩
 - Android 包名 `com.carriez.flutter_hbb`（改动需同步 JNI 导出符号，见 `AGENTS.md` 的 Android JNI 章节）
 - Flatpak app id `com.rustdesk.RustDesk`
-- crate 名 `librustdesk`
-- 产品名 / Windows 服务名 / macOS bundle id / 托盘标题 / `res/icons/`
+- `res/icons/` 与托盘图标 —— 仍是 RustDesk 的图标
 - `src/lang/` 24 种语言（Phase 1 建议只保留 `zh-CN` 与 `en`，其余清空）
 - RPM `Vendor:` 字段仍为 `rustdesk <info@rustdesk.com>`
 - `fastlane/metadata/android/*/full_description.txt`（9 个语言，含非 ASCII，**未改动**：多语言文件用 ANSI 代码页读写会破坏编码，留待 Android 阶段用 UTF-8 显式读写统一重写）
+
+> 上面这些"保留"项都会在成品界面上露出上游痕迹，属于**待清理的合规/品牌欠账**，
+> 不是遗漏。图标与 bundle id 建议在 Phase 1b（macOS/Linux 打包）一并处理。
 
 ## 2. 刻意保留的官方端点（以及原因）
 
@@ -97,11 +118,29 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 
 ## 6. 待办
 
+### 需要你操作（阻塞客户端连通）
+
 - [ ] 阿里云 DNS：`rs.hdmp.cn` → `101.132.103.209`（A 记录）
 - [ ] 阿里云 DNS：`api.hdmp.cn` → `101.132.103.209`（A 记录）
 - [ ] 阿里云 DNS：`docs.hdmp.cn` → `101.132.103.209`（A 记录，文档站）
 - [ ] 阿里云安全组放行 21115-21119/tcp、21116/udp
 - [ ] `api.hdmp.cn` 的 TLS 证书（DNS 就绪后跑 `deploy/setup-api.sh`，内含 certbot）
 - [ ] `api.hdmp.cn/releases/latest` 放安装包（页面已就位，下载地址待补）
-- [ ] 品牌重命名（D 类）
-- [ ] Phase 2：OIDC 账号体系、录制上传、团队管理后台
+
+### 发布到 GitHub（AGPL 要求公开源码）
+
+- [ ] 建 `RemoteDesk` 主仓库（本 fork），推 `feature/hdmp-phase1-rebrand`
+- [ ] fork `rustdesk/hbb_common`，把 `libs/hbb_common` 里的 `feature/hdmp-phase1` 分支推上去，
+      再把主仓库的 submodule 指向自己的 fork —— 详见 `deploy/fork-setup.md`
+- [ ] 把 `deploy/patches/hbb_common-phase1.patch` 作为备份（干净 checkout 时可重建该改动）
+
+### 产品收尾
+
+- [ ] 图标 / 托盘图标换掉（Phase 1b）
+- [ ] macOS bundle id `com.carriez.rustdesk` → `cn.hdmp.remotedesk`（需同步 `macos.rs` 里 10 处硬编码）
+- [ ] Android 包名 / Flatpak app id（Phase 2）
+- [ ] `src/lang/` 精简为 `zh-CN` + `en`
+
+### Phase 2
+
+- [ ] OIDC 账号体系、录制上传、团队管理后台

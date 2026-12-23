@@ -17,8 +17,9 @@ powershell -ExecutionPolicy Bypass -File deploy\build-windows.ps1
 | Rust | ≥ 1.75（实测 1.99.1） | 核心 | `D:\cargo` |
 | MSVC Build Tools | 2022 (14.44) + Windows SDK 10.0.26100 | 链接 | `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools` |
 | Flutter | **3.24.5**（与上游 CI 一致） | UI 框架 | `D:\flutter\flutter` |
-| LLVM | 任意近期版本 | **bindgen 需要 `libclang.dll`** | `C:\Program Files\LLVM` |
+| LLVM | 任意近期版本 | **bindgen 需要 `libclang.dll`** | `D:\llvm`（另见 1.3） |
 | vcpkg | 任意近期版本 | 提供 libvpx / libyuv / aom / opus | `D:\vcpkg` |
+| nasm / ninja / cmake | nasm 2.16、ninja **1.13.2**、cmake 4.x | 编译 aom/libvpx | `C:\tools\nasm`、`C:\tools\ninja` |
 | Python | 3.12 | 上游 `build.py` | 已装 |
 
 ### 1.1 为什么必须要 LLVM
@@ -54,6 +55,77 @@ libvpx  libyuv  aom  opus
 
  triplet 必须是 `x64-windows-static`——`scrap/build.rs` 的 `link_vcpkg()` 在 Windows 上
 硬编码拼 `format!("{}-windows-static", target_arch)`。
+
+### 1.3 libclang 的两个查找位置（都要满足）
+
+`flutter_rust_bridge_codegen` 会调 Dart 侧的 `ffigen`，而 **ffigen 只在两个地方找 libclang**：
+
+```
+C:\Program Files\LLVM\bin\libclang.dll
+%USERPROFILE%\scoop\apps\llvm\current\bin\libclang.dll
+```
+
+本机不是管理员，装不了 `C:\Program Files\LLVM`，所以把 LLVM 放在 `D:\llvm` 后，
+再复制一份到 scoop 风格路径：
+
+```powershell
+$scoop = "$env:USERPROFILE\scoop\apps\llvm\current"
+New-Item -ItemType Directory -Force -Path "$scoop\bin","$scoop\lib"
+Copy-Item D:\llvm\bin\libclang.dll "$scoop\bin\"
+Copy-Item D:\llvm\lib\clang "$scoop\lib\" -Recurse
+$env:LIBCLANG_PATH = "$scoop\bin"
+```
+
+`LIBCLANG_PATH` 是给 **Rust 侧 bindgen** 用的，`scoop\bin` 那份是给 **Dart 侧 ffigen** 用的，
+两个都要有。
+
+### 1.4 国内网络上的两个坑
+
+**crates.io 直连不可用**（index 超时、`static.crates.io` 只有 0.05 MB/s）。
+`D:\cargo\config.toml` 里换成 rsproxy 稀疏索引：
+
+```toml
+[source.crates-io]
+replace-with = "rsproxy-sparse"
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[http]
+multiplexing = false
+timeout = 120
+
+[net]
+retry = 10
+git-fetch-with-cli = true
+```
+
+**vcpkg 自带的 curl 访问 github.com 会 TLS 失败**（`curl operation failed with error code 35`）。
+vcpkg 需要的所有文件都可以先手动下到 `D:\vcpkg\downloads\` 里，它会直接复用：
+
+```powershell
+# 例：aom 需要 Strawberry Perl
+Invoke-WebRequest "https://gh-proxy.com/https://github.com/StrawberryPerl/Perl-Dist-Strawberry/releases/download/SP_54221_64bit/strawberry-perl-5.42.2.1-64bit-portable.zip" `
+  -OutFile "D:\vcpkg\downloads\strawberry-perl-5.42.2.1-64bit-portable.zip"
+```
+
+注意 pip 装的 `ninja` 版本号是 `1.13.2.git.kitware.jobserver-pipe-1`，**vcpkg 会拒绝**，
+必须用官方 `ninja-win-1.13.2.zip` 解出来的 `C:\tools\ninja\ninja.exe`。
+
+### 1.5 Windows 上没有开发者模式时的插件链接
+
+`flutter pub get` 之后，Flutter 要在 `flutter\windows\flutter\ephemeral\.plugin_symlinks\`
+下建**符号链接**指向各插件。非管理员 + 未开开发者模式时建不了，会报
+*"Building with plugins requires symlink support"*。
+
+绕法：用**目录联接（junction）**代替符号链接，功能等价且不需要特权：
+
+```powershell
+# 读 .flutter-plugins-dependencies 的 windows 段，逐个 mklink /J
+cmd /c "mklink /J <linkDir>\<pluginName> <pluginPath>"
+```
+
+Dart 侧 `Link.existsSync()` 对 junction 返回 true，所以 Flutter 能正常找到插件。
 
 ## 2. 步骤
 
@@ -99,14 +171,22 @@ flutter pub get --enforce-lockfile
 
 ```powershell
 # 上游入口脚本，等价于 CI 的 build-for-windows-flutter
-python build.py --portable --flutter --skip-portable-pack --hwcodec --vram
+python build.py --portable --flutter --skip-portable-pack
 ```
 
-产出在 `flutter\build\windows\x64\runner\Release\`，即可执行文件是 `rustdesk.exe`。
+产出在 `flutter\build\windows\x64\runner\Release\`，即可执行文件是 **`RemoteDesk.exe`**。
 
 > `--hwcodec` 会打开 NVENC / Intel MediaSDK / AMD AMF 硬编。**它要求 vcpkg 里装上 ffmpeg 那一整套**，
 > 首次验证建议先去掉 `--hwcodec`（软件编解码，x264/x265 走 RustDesk 自带的）
 > 和 `--vram`（NVIDIA 显存直读，同样依赖 ffnvcodec）。
+
+也可以分步执行（`build.py` 里 windows 分支做的事）：
+
+```powershell
+cargo build --locked --features flutter --lib --release      # 产出 target\release\librustdesk.dll
+cargo build --locked --release --manifest-path libs\virtual_display\dylib\Cargo.toml
+cd flutter; flutter build windows --release
+```
 
 ## 3. 上游 CI 额外做的事（本地可跳过）
 
@@ -129,4 +209,7 @@ python build.py --portable --flutter --skip-portable-pack --hwcodec --vram
    若仍是官方公钥，会直接报 *invalid public key from rendezvous server*。
 3. **端口**：阿里云安全组放行 21115-21119/tcp 与 21116/udp 之后，
    hbbs 日志里应能看到该设备的注册记录。
-4. **互通**：两台机器互相连接，画面、输入、剪贴板、文件传输均正常。
+4. **产品名**：窗口标题与托盘应显示 `RemoteDesk`；配置目录应是 `%APPDATA%\RemoteDesk`
+   （不是 `%APPDATA%\RustDesk`）；Windows 服务名应是 `RemoteDesk`。
+   `is_custom_client()` 因此为 true，客户端**不会**去官方查更新。
+5. **互通**：两台机器互相连接，画面、输入、剪贴板、文件传输均正常。
