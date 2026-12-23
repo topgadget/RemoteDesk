@@ -1,3 +1,14 @@
+> **Fork notice / fork 声明**: this repository is a fork of
+> [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk), distributed under
+> **AGPL-3.0**; the upstream copyright notice and the full license text are
+> preserved in [`LICENCE`](LICENCE). 本仓库是
+> [rustdesk/rustdesk](https://github.com/rustdesk/rustdesk) 的 fork，遵循
+> **AGPL-3.0**；上游版权声明与许可证全文见
+> [`LICENCE`](LICENCE)。自建部署说明见 [deploy/README.md](deploy/README.md)，
+> 产品改名（RemoteDesk）说明见 [REBRAND.md](REBRAND.md)。公开源码：
+> <https://github.com/topgadget/RemoteDesk>（子模块
+> <https://github.com/topgadget/rustdesk_hbb_common>）。
+
 <p align="center">
   <img src="res/logo-header.svg" alt="RustDesk - Your remote desktop"><br>
   <a href="#raw-steps-to-build">Build</a> •
