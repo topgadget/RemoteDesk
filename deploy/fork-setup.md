@@ -48,7 +48,7 @@ git config -f .gitmodules submodule.libs/hbb_common.url https://github.com/<你�
 
 # 确认 submodule 指针指向我们的提交
 git submodule status
-#   78e6d017b673c981e4bddaba64620ee4695ea85a libs/hbb_common (heads/feature/hdmp-phase1)
+#   0369773c110e54ab256e90017d310ad208cbb1ff libs/hbb_common (heads/feature/hdmp-phase1)
 ```
 
 如果 `.gitmodules` 里的 URL 改了但 `git submodule status` 仍显示旧的 sha，

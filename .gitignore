@@ -61,3 +61,7 @@ flutter/web/
 # Local git worktrees
 .worktrees/
 flutter/*.sh
+
+# portable packer build artifacts
+libs/portable/data.bin
+libs/portable/app_metadata.toml
