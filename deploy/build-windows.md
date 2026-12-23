@@ -229,3 +229,21 @@ cd flutter; flutter build windows --release
    （不是 `%APPDATA%\RustDesk`）；Windows 服务名应是 `RemoteDesk`。
    `is_custom_client()` 因此为 true，客户端**不会**去官方查更新。
 5. **互通**：两台机器互相连接，画面、输入、剪贴板、文件传输均正常。
+
+### 4.1 用二进制 grep 验证时的一个陷阱
+
+想"直接 grep 二进制确认端点/公钥"时，注意 **`RemoteDesk` 在 `librustdesk.dll` 里
+不是连续字节**。LLVM 把它拆成了两条立即数写进内存：
+
+```
+48 B9 "RemoteDe"     ; mov rcx, 0x654465...  (前 8 字节)
+48 89 08             ; mov [rax], rcx
+66 C7 40 08 "sk"     ; mov word [rax+8], 0x6B73
+```
+
+所以 `grep -c RemoteDesk librustdesk.dll` 会是 **0**，但程序运行时的 app name
+确实是 `RemoteDesk`（IPC 管道路径 `\\.\pipe\RemoteDesk\query`、配置目录都能证明）。
+同一个字符串在 `librustdesk.lib`（staticlib）和 `libhbb_common-*.rlib` 里则是连续的。
+
+**结论**：验证二进制内容时，`rs.hdmp.cn`、公钥这类**较长**的字符串可以 grep 到；
+`RemoteDesk` 这类**短**字符串要以运行结果为准，别因为 grep 不到就以为改名没生效。
