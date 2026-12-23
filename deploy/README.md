@@ -77,3 +77,63 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
    但按 1080p30 ≈ 3 Mbps 估算，10 人团队约需 300-500 GB/月。提高 TCP 打洞成功率比加带宽更划算。
 4. `hbbs` 的 `-u` 参数指定更新包下载地址。**不设置它，服务器下发的更新链接会指向官方站点，
    用户一升级就会用官方版覆盖定制版。**
+
+## 监控与告警
+
+脚本 `deploy/monitor-server.sh`，服务器安装位 `/usr/local/sbin/hdmp-rustdesk-monitor.sh`；
+cron `/etc/cron.d/hdmp-rustdesk-monitor` 每 5 分钟、偏移 2 分（`2-59/5`，避开整点尖峰）。
+配置 `/etc/hdmp-monitor.conf`（600，root-only）：`RESEND_API_KEY` / `MAIL_FROM` / `MAIL_TO`
+（默认收件人 9600912@qq.com，可覆盖）；模板 `deploy/monitor-server.conf.example` 只有占位符，
+真实密钥不进仓库。日志 `/var/log/hdmp-rustdesk-monitor.log`（超过 512 KiB 截断保留后一半）。
+
+### 检查项与判据
+
+| 检查项 | 正常判据 | 异常级别 |
+|---|---|---|
+| systemd/rustdesk-hbbs、systemd/rustdesk-hbbr | ActiveState=active | FAIL |
+| pm2/hdmp-rustdesk-api | pm2 jlist 中 status=online | FAIL |
+| nginx | active 且 `nginx -t` 通过 | FAIL |
+| ports | 21115-21119 全部 LISTEN（ss -tln） | FAIL |
+| api | `127.0.0.1:21114/version/latest` 返回 200（回环，不依赖外网） | FAIL |
+| cert/api.hdmp.cn、cert/docs.hdmp.cn、cert/hdmp.cn | 证书剩余 ≥ 30 天 | WARN（<30 天） |
+| disk | 根分区使用率 ≤ 85% | WARN |
+| inode | 根分区 inode 使用率 ≤ 85% | WARN |
+| backup | 最新备份包距今 ≤ 36 小时（备份每天 4:40 跑，36h 留余量） | WARN；一个包都没有 = FAIL |
+
+### 告警行为（防轰炸状态机）
+
+- **全部 OK → 静默**，一封邮件都不发；日志每次运行都写。
+- 某项进入 WARN/FAIL 的**状态迁移**时发一封邮件：主题 `[HDMP][告警][严重]`（含 FAIL）
+  或 `[HDMP][告警][警告]`（仅 WARN）；同一故障未恢复期间不重发；恢复后发一封
+  `[HDMP][恢复]`（也只一次）。状态存 `/var/lib/hdmp-monitor/state/<检查项>.state`，
+  只在迁移时写入。
+- 演练：`--test` 发一封自检邮件；`--simulate-fail=<检查项>` / `--simulate-warn=<检查项>`
+  注入假故障（只改判定，不碰真实服务），检查项名如 `pm2/hdmp-rustdesk-api`、`cert/api.hdmp.cn`。
+
+### 各类故障的第一响应
+
+- **systemd/\* FAIL**：`systemctl status rustdesk-hbbs` → `journalctl -u rustdesk-hbbs -n 50`；
+  常见根因是机器重启后服务没自启，先 `systemctl is-enabled rustdesk-hbbs rustdesk-hbbr`。
+- **pm2 FAIL**：`pm2 logs hdmp-rustdesk-api --lines 50`；按 `/opt/hdmp-api/ecosystem.config.js`
+  重启，或 `pm2 resurrect`（清单在 `/root/.pm2/dump.pm2`，已含在备份里）。
+- **nginx FAIL**：`nginx -t` 看具体报错；`systemctl status nginx`。
+- **ports FAIL**：几乎总是 hbbs/hbbr 没起来（端口由它们监听），先按 systemd 项处理。
+- **api FAIL**：`curl -v http://127.0.0.1:21114/version/latest`；对照 pm2 项与
+  `/opt/hdmp-api/.env`。
+- **cert WARN**：`certbot renew --dry-run` 后正式 renew；证书由 certbot 的 systemd timer
+  续期，查 `systemctl status certbot.timer` 与 `/var/log/letsencrypt/`。
+- **disk / inode WARN**：`du -xh / --max-depth=2 | sort -h | tail -15`；重点看
+  `/var/log`、`/opt/hdmp-api/data`、`/var/backups`。
+- **backup WARN**（与备份文档的对应关系）：`tail /var/log/hdmp-rustdesk-backup.log` 看上次
+  运行是否报错；`cat /etc/cron.d/hdmp-rustdesk-backup` 确认 cron 还在；手动跑一次
+  `/usr/local/sbin/hdmp-rustdesk-backup.sh`。包损坏或整目录丢失时按
+  `deploy/backup-server.sh` 头部注释恢复：包内是相对路径，`tar -xzf <包> -C /` 原样归位，
+  sqlite 的 -wal/-shm 三件一起恢复后由 sqlite 自行回放。
+
+### 对外部服务的依赖
+
+告警邮件依赖 Resend（api.resend.com）。**Resend 不可用时监控不崩**：发信失败只记日志，
+检查项判定与退出码不受影响，`/var/log/hdmp-rustdesk-monitor.log` 是最后防线。发件域被
+Resend 拒绝（未验证一类错误）时自动回退测试发件人 `onboarding@resend.dev`（只投递到账号
+本人邮箱），日志与邮件正文都会注明。检查本身不依赖外网：api 走回环、证书走本地
+certbot 数据。
