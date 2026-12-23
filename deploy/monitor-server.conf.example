@@ -1,0 +1,6 @@
+# /etc/hdmp-monitor.conf 模板（服务器上 chmod 600，root-only）。
+# 部署时复制为 /etc/hdmp-monitor.conf 并填真实值；真实密钥不进仓库。
+# 脚本以 KEY=value 形式 source 本文件；值里带空格时要加引号。
+RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+MAIL_FROM='HDMP <noreply@hdmp.cn>'
+MAIL_TO=9600912@qq.com
