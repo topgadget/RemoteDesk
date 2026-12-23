@@ -114,18 +114,25 @@ Invoke-WebRequest "https://gh-proxy.com/https://github.com/StrawberryPerl/Perl-D
 
 ### 1.5 Windows 上没有开发者模式时的插件链接
 
-`flutter pub get` 之后，Flutter 要在 `flutter\windows\flutter\ephemeral\.plugin_symlinks\`
+`flutter pub get` 之后，Flutter 要在
+`flutter\windows\flutter\ephemeral\.plugin_symlinks\`
+和 `flutter\linux\flutter\ephemeral\.plugin_symlinks\`
 下建**符号链接**指向各插件。非管理员 + 未开开发者模式时建不了，会报
 *"Building with plugins requires symlink support"*。
+
+> **两组都要建。** `createPluginSymlinks()` 只检查目录是否存在，而本仓库里
+> `flutter/linux` 是存在的（RustDesk 支持 Linux 桌面），所以只建 windows 那组
+> 仍然会在 linux 那组上失败——而且报的是同一个错误信息，很容易误判。
 
 绕法：用**目录联接（junction）**代替符号链接，功能等价且不需要特权：
 
 ```powershell
-# 读 .flutter-plugins-dependencies 的 windows 段，逐个 mklink /J
+# 读 .flutter-plugins-dependencies 的 windows / linux 段，逐个 mklink /J
 cmd /c "mklink /J <linkDir>\<pluginName> <pluginPath>"
 ```
 
-Dart 侧 `Link.existsSync()` 对 junction 返回 true，所以 Flutter 能正常找到插件。
+Dart 侧 `Link.existsSync()` 对 junction 返回 true，所以 Flutter 会直接跳过已存在的链接。
+`deploy\build-windows.ps1` 已经内置了这一步。
 
 ## 2. 步骤
 
@@ -204,9 +211,18 @@ cd flutter; flutter build windows --release
 
 1. **服务器地址**：客户端启动后，日志里出现的 rendezvous 地址应是 `rs.hdmp.cn`，
    而不是 `rs-ny.rustdesk.com`。这是"端点清零"是否成功的第一道验证。
-2. **服务器公钥**：握手应使用我们自己的 `RS_PUB_KEY`
-   （`RjQwTnN0KzZNdlBQeUNsbzRkdmNLMHZiN3JQVG9jNWw1Q3FyZVBCV0tPST0=`）。
-   若仍是官方公钥，会直接报 *invalid public key from rendezvous server*。
+2. **服务器公钥**：`RS_PUB_KEY` 必须是 `id_ed25519.pub` 的**原始内容**
+   （`F40Nst+6MvPPyClo4dvcK0vb7rPToc5l5CqrePBWKOI=`，base64 解出来正好 32 字节）。
+
+   > **踩过的坑**：曾经把它写成 `RjQwTnN0KzZNdlBQeUNsbzRkdmNLMHZiN3JQVG9jNWw1Q3FyZVBCV0tPST0=`
+   > ——那是把 `id_ed25519.pub` 的**内容**又 base64 了一次。解出来是 44 字节，
+   > `get_rs_pk()` 要求正好 32 字节，于是每次密钥交换都报
+   > *Handshake failed: invalid public key from rendezvous server*。
+   > **而设备注册（`register_pk` / hbbs 的 `update_pk`）却照样成功**，所以这个错误很容易被漏掉。
+   > 校验方法：`base64 -d <<< "$KEY" | wc -c` 必须等于 32。
+
+   另外，`id_ed25519`（私钥文件）里是 64 字节 = 32 字节种子 + 32 字节公钥，
+   后 32 字节的 base64 就是公钥，可用来自检两者是否配套。
 3. **端口**：阿里云安全组放行 21115-21119/tcp 与 21116/udp 之后，
    hbbs 日志里应能看到该设备的注册记录。
 4. **产品名**：窗口标题与托盘应显示 `RemoteDesk`；配置目录应是 `%APPDATA%\RemoteDesk`

@@ -21,7 +21,7 @@
 | 原位置 | 原值 | 新值 | 不替换的后果 |
 |---|---|---|---|
 | `libs/hbb_common/src/config.rs` `RENDEZVOUS_SERVERS` | `rs-ny.rustdesk.com` | `rs.hdmp.cn` | 客户端去连官方 ID 服务器，自建 hbbs 收不到注册 |
-| `libs/hbb_common/src/config.rs` `RS_PUB_KEY` | 官方服务器 Ed25519 公钥 | 本部署 `id_ed25519.pub` | 握手时"invalid public key from rendezvous server"，**完全连不上** |
+| `libs/hbb_common/src/config.rs` `RS_PUB_KEY` | 官方服务器 Ed25519 公钥 | 本部署 `id_ed25519.pub` 的**原始内容** | 密钥交换报"invalid public key from rendezvous server"，**中继/端口代理完全用不了** |
 | `libs/hbb_common/src/lib.rs` `version_check_request` | `https://api.rustdesk.com/version/latest` | `config::BRAND_UPDATE_URL` | 客户端向官方查版本，提示升级后**覆盖本定制版** |
 | `src/common.rs` `get_api_server_` 兜底 | `https://admin.rustdesk.com` | `config::BRAND_API_SERVER` | 心跳/策略下发/OIDC 登录/录制上传全部打到官方 |
 | `src/common.rs` 注释 | 指向官方 URL | 指向本部署 | 仅误导，附带修正 |
@@ -33,6 +33,47 @@ pub const BRAND_API_SERVER: &str = "https://api.hdmp.cn";
 pub const BRAND_WEBSITE:    &str = "https://hdmp.cn";
 pub const BRAND_UPDATE_URL: &str = "https://api.hdmp.cn/version/latest";
 ```
+
+### A 类的陷阱：`RS_PUB_KEY` 的正确格式
+
+`RS_PUB_KEY` 必须是 **`id_ed25519.pub` 文件的原始内容**，也就是 32 字节公钥的 base64：
+
+```
+F40Nst+6MvPPyClo4dvcK0vb7rPToc5l5CqrePBWKOI=
+```
+
+客户端用 `get_rs_pk()` 解析它（`src/common.rs`）：
+
+```rust
+pub fn get_rs_pk(str_base64: &str) -> Option<sign::PublicKey> {
+    if let Ok(pk) = crate::decode64(str_base64) {
+        get_pk(&pk).map(|x| sign::PublicKey(x))   // get_pk 要求长度正好 32
+    } else { None }
+}
+```
+
+**曾经踩过的坑**：把这个值又 base64 了一次，写成
+`RjQwTnN0KzZNdlBQeUNsbzRkdmNLMHZiN3JQVG9jNWw1Q3FyZVBCV0tPST0=`。它解出来是 44 字节，
+`get_pk()` 直接返回 `None`，于是**每一次密钥交换**都报
+*Handshake failed: invalid public key from rendezvous server*。
+
+**这个错误特别容易漏掉**：设备注册（客户端 `register_pk` → hbbs 日志 `update_pk`）
+**照样成功**，界面上设备也能出现在服务器里；只有走密钥交换的路径
+（中继 hbbr 的端口代理、`/api/*` 的 TCP 代理兜底）才会失败。
+
+自检方法（两条都要过）：
+
+```bash
+# 1) 解出来必须正好 32 字节
+base64 -d <<< "$RS_PUB_KEY" | wc -c          # -> 32
+
+# 2) 必须等于 id_ed25519.pub，且与私钥配套
+cat /root/.rustdesk/id_ed25519.pub
+base64 -d <<< "$(cat /root/.rustdesk/id_ed25519)" | tail -c 32 | base64
+```
+
+> `id_ed25519`（私钥文件）是 64 字节 = 32 字节种子 + 32 字节公钥，
+> 后 32 字节再 base64 就是公钥，可以据此确认公钥和私钥是配套的。
 
 ### B 类 — UI 文案里的官网/文档链接（已替换）
 

@@ -85,6 +85,30 @@ if (-not $SkipFlutter) {
     Pop-Location
 }
 
+# ------------------------------------------------------------------ plugin links
+# Flutter's createPluginSymlinks() builds a .plugin_symlinks directory for BOTH
+# windows and linux (flutter/linux exists in this repo), and needs symlink
+# support. Without Developer Mode a non-admin cannot create symlinks, so use
+# directory junctions instead - they satisfy Link.existsSync() and need no rights.
+if (-not $SkipFlutter) {
+    Step "插件目录联接（非管理员用 junction 顶替 symlink）"
+    $depFile = "$Repo\flutter\.flutter-plugins-dependencies"
+    if (-not (Test-Path $depFile)) { throw "缺少 flutter\.flutter-plugins-dependencies，先跑 flutter pub get" }
+    $dep = ([Text.Encoding]::UTF8.GetString([System.IO.File]::ReadAllBytes($depFile))) | ConvertFrom-Json
+    foreach ($platform in @("windows", "linux")) {
+        $linkDir = "$Repo\flutter\$platform\flutter\ephemeral\.plugin_symlinks"
+        New-Item -ItemType Directory -Force -Path $linkDir | Out-Null
+        foreach ($p in $dep.plugins.$platform) {
+            $target = $p.path -replace '\\\\', '\'
+            $link = Join-Path $linkDir $p.name
+            if (-not (Test-Path $target)) { Write-Host ("  SKIP (target missing) {0}" -f $p.name); continue }
+            if (Test-Path $link) { continue }
+            cmd /c "mklink /J `"$link`" `"$target`"" | Out-Null
+        }
+        Write-Host ("  {0}: {1} links" -f $platform, (@(Get-ChildItem $linkDir)).Count)
+    }
+}
+
 # ------------------------------------------------------------------ build
 Step "cargo build"
 $profile = if ($Debug) { "" } else { "--release" }
