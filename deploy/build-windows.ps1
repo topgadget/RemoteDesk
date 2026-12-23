@@ -1,4 +1,4 @@
-# 一键构建 Windows x64 客户端（幂等）
+﻿# 一键构建 Windows x64 客户端（幂等）
 #
 # 需要的外部准备（脚本只做检查，不负责安装）：
 #   - Rust (cargo)         >= 1.75          本机 D:\cargo
@@ -113,23 +113,32 @@ if (-not $SkipFlutter) {
 Step "cargo build"
 $profile = if ($Debug) { "" } else { "--release" }
 Push-Location $Repo
+# PS 5.1 下 2>&1 会把 cargo 写到 stderr 的警告变成 NativeCommandError，
+# 在 $ErrorActionPreference="Stop" 时直接终止脚本；这里临时降为 Continue，
+# 成败判断交给下面的 $rc 检查。
+$ErrorActionPreference = "Continue"
 cargo build --locked --features flutter --lib $profile 2>&1 | Select-Object -Last 40
 $rc = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
 Pop-Location
 if ($rc -ne 0) { throw "cargo build 失败（exit $rc）" }
 
 if (-not $SkipFlutter) {
     Step "libs/virtual_display/dylib"
     Push-Location "$Repo\libs\virtual_display\dylib"
+    $ErrorActionPreference = "Continue"
     cargo build --locked $profile 2>&1 | Select-Object -Last 12
     $rc = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
     Pop-Location
     if ($rc -ne 0) { throw "virtual_display 构建失败（exit $rc）" }
 
     Step "flutter build windows --release"
     Push-Location "$Repo\flutter"
+    $ErrorActionPreference = "Continue"
     & "$FlutterRoot\bin\flutter.bat" build windows --release 2>&1 | Select-Object -Last 30
     $rc = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
     Pop-Location
     if ($rc -ne 0) { throw "flutter build 失败（exit $rc）" }
 
