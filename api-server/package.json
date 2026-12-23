@@ -1,0 +1,14 @@
+{
+  "name": "hdmp-rustdesk-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HDMP 自建 RustDesk 客户端 API 服务（心跳 / 策略下发 / 版本检查 / 设备清单）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}

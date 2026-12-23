@@ -1,0 +1,107 @@
+# Fork 改造记录（HDMP 自建远控）
+
+本仓库是 `rustdesk/rustdesk` 的 fork，用于部署一套**完全自控**的远程桌面基础设施。
+
+- 上游：<https://github.com/rustdesk/rustdesk>（AGPL-3.0）
+- 本部署的 ID/中继服务器：`101.132.103.209`（华东2 上海），域名 `hdmp.cn`
+- 客户端默认 ID 服务器：`rs.hdmp.cn`；API 服务器：`https://api.hdmp.cn`
+
+## 0. 许可证义务（AGPL-3.0）
+
+本 fork 携带上游代码，**必须**以 AGPL-3.0 发布；任何衍生修改也必须公开源码，且通过网络与之交互的用户需能获得对应源码（AGPL §13）。内部团队使用同样受此约束——把修改后的客户端部署到同事的机器上并让其远程连入，即构成 §13 意义上的"网络交互用户"。
+
+未修改的部分仍归属上游作者，版权声明保持原样。
+
+## 1. 端点清零：官方端点替换清单
+
+替换原则：**客户端运行路径上不得残留任何官方 RustDesk 端点**。已按"运行时行为 > UI 文案 > 打包元数据"优先级处理。
+
+### A 类 — 运行时行为端点（全部已替换）
+
+| 原位置 | 原值 | 新值 | 不替换的后果 |
+|---|---|---|---|
+| `libs/hbb_common/src/config.rs` `RENDEZVOUS_SERVERS` | `rs-ny.rustdesk.com` | `rs.hdmp.cn` | 客户端去连官方 ID 服务器，自建 hbbs 收不到注册 |
+| `libs/hbb_common/src/config.rs` `RS_PUB_KEY` | 官方服务器 Ed25519 公钥 | 本部署 `id_ed25519.pub` | 握手时"invalid public key from rendezvous server"，**完全连不上** |
+| `libs/hbb_common/src/lib.rs` `version_check_request` | `https://api.rustdesk.com/version/latest` | `config::BRAND_UPDATE_URL` | 客户端向官方查版本，提示升级后**覆盖本定制版** |
+| `src/common.rs` `get_api_server_` 兜底 | `https://admin.rustdesk.com` | `config::BRAND_API_SERVER` | 心跳/策略下发/OIDC 登录/录制上传全部打到官方 |
+| `src/common.rs` 注释 | 指向官方 URL | 指向本部署 | 仅误导，附带修正 |
+
+新增的单一事实来源（`libs/hbb_common/src/config.rs`）：
+
+```rust
+pub const BRAND_API_SERVER: &str = "https://api.hdmp.cn";
+pub const BRAND_WEBSITE:    &str = "https://hdmp.cn";
+pub const BRAND_UPDATE_URL: &str = "https://api.hdmp.cn/version/latest";
+```
+
+### B 类 — UI 文案里的官网/文档链接（已替换）
+
+`flutter/lib/**`、`src/client.rs`、`src/lang/en.rs`、`libs/hbb_common/src/config.rs` 中的 `LINK_DOCS_HOME` / `LINK_DOCS_X11_REQUIRED` / `SCRAP_X11_REF_URL`，共 17 处。
+
+### C 类 — 打包元数据（已替换）
+
+`res/rpm.spec`、`res/rpm-flutter.spec`、`res/rpm-flutter-suse.spec`、`flatpak/com.rustdesk.RustDesk.metainfo.xml`、`.github/workflows/flutter-build.yml`。
+
+### D 类 — 品牌残留（**尚未处理，待产品名确定**）
+
+这些不影响功能，但会让成品露馅，需要在产品名定稿后统一处理：
+
+- Android 包名 `com.carriez.flutter_hbb`（改动需同步 JNI 导出符号，见 `AGENTS.md` 的 Android JNI 章节）
+- Flatpak app id `com.rustdesk.RustDesk`
+- crate 名 `librustdesk`
+- 产品名 / Windows 服务名 / macOS bundle id / 托盘标题 / `res/icons/`
+- `src/lang/` 24 种语言（Phase 1 建议只保留 `zh-CN` 与 `en`，其余清空）
+- RPM `Vendor:` 字段仍为 `rustdesk <info@rustdesk.com>`
+- `fastlane/metadata/android/*/full_description.txt`（9 个语言，含非 ASCII，**未改动**：多语言文件用 ANSI 代码页读写会破坏编码，留待 Android 阶段用 UTF-8 显式读写统一重写）
+
+## 2. 刻意保留的官方端点（以及原因）
+
+| 位置 | 内容 | 保留原因 |
+|---|---|---|
+| `src/common.rs` `is_public()` | 官方域名判定 | **不要改语义**。它表示"这是官方公共服务"，用于禁用心跳。改错方向会让本部署的 API 被判成 public，导致策略下发与心跳**静默失效**且不报错 |
+| `src/common.rs` 单测 `assert!(!is_public("https://rustdesk.com@evil.test"))` | userinfo 混淆用例 | 该函数仍识别官方域名，此断言才有意义 |
+| `libs/hbb_common/src/websocket.rs` `mod tests` 内的 `api.rustdesk.com` / `rustdesk.com:8443` | 测试夹具 | 仅测试数据，非运行路径 |
+| `fastlane/**` | Android 商店文案 | 见上 D 类 |
+
+## 3. 服务端部署
+
+见 `deploy/setup-server.sh` 与 `deploy/README.md`。要点：
+
+- hbbs / hbbr 以**原生二进制 + systemd**运行（不装 Docker：这台机器只有 1.6 GiB 内存，dockerd 本身要吃掉几百 MB）
+- `hbbs` 只监听，`hbbr` 不接受 `-r` 参数（中继地址由 hbbs 通过 `-r` 下发）
+- 密钥在 `/root/.rustdesk/id_ed25519`（**必须备份**；更换后所有已注册设备需重新注册）
+- `ufw` 已放行 21115-21119/tcp 与 21116/udp；**阿里云安全组仍需手工放行同样端口**
+
+## 4. 客户端 API 服务（`api-server/`）
+
+客户端除了连 hbbs/hbbr，还会向 API 服务器发心跳、策略拉取、版本检查等请求。
+`api-server/server.js` 是零依赖的 Node 实现，已部署到 `/opt/hdmp-api`（PM2 托管，监听 `127.0.0.1:21114`，
+nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——全部照着客户端源码
+（`src/hbbs_http/sync.rs`、`account.rs`、`libs/hbb_common/src/lib.rs`）实现，不是猜的。
+
+**为什么不用官方 `custom.txt` 机制**：RustDesk 支持在 exe 旁放 `custom.txt` 内置服务器配置，
+但该文件必须用**官方私钥**签名（`src/common.rs:2621` 硬编码了官方的公钥常量）。
+我们没有那把私钥，因此改用**编译期常量**（`config.rs` 的 `RENDEZVOUS_SERVERS` / `RS_PUB_KEY` /
+`BRAND_API_SERVER`）。效果等价，且不需要用户手工放文件。
+
+## 5. 客户端构建
+
+见 `deploy/build-windows.md`（依赖清单、步骤、坑）与 `deploy/build-windows.ps1`（幂等脚本）。
+关键结论：
+
+- `src/bridge_generated.rs`、`flutter/lib/generated_bridge.dart` 是 **gitignore 的生成物**，
+  首次从零构建必须跑一次 `flutter_rust_bridge_codegen`（版本必须锁 1.80.1）
+- Windows 上 `libs/scrap` 依赖 bindgen → 需要 **libclang**（Visual Studio 不自带）
+- 原生库（libvpx/libyuv/aom/opus）走 vcpkg 的 `x64-windows-static` triplet；
+  `vcpkg.json` 里额外的 ffmpeg / mfx 只服务 `--hwcodec`，首次构建可省
+
+## 6. 待办
+
+- [ ] 阿里云 DNS：`rs.hdmp.cn` → `101.132.103.209`（A 记录）
+- [ ] 阿里云 DNS：`api.hdmp.cn` → `101.132.103.209`（A 记录）
+- [ ] 阿里云 DNS：`docs.hdmp.cn` → `101.132.103.209`（A 记录，文档站）
+- [ ] 阿里云安全组放行 21115-21119/tcp、21116/udp
+- [ ] `api.hdmp.cn` 的 TLS 证书（DNS 就绪后跑 `deploy/setup-api.sh`，内含 certbot）
+- [ ] `api.hdmp.cn/releases/latest` 放安装包（页面已就位，下载地址待补）
+- [ ] 品牌重命名（D 类）
+- [ ] Phase 2：OIDC 账号体系、录制上传、团队管理后台

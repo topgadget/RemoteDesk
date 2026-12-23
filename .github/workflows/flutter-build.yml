@@ -3304,7 +3304,7 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
-      # https://rustdesk.com/docs/en/dev/build/web/
+      # https://docs.hdmp.cn/en/dev/build/web/
       - name: Build web
         shell: bash
         run: |

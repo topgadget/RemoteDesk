@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# 部署 HDMP 客户端 API 服务（api.hdmp.cn）+ nginx 反代 + 证书。
+#
+# 前置条件：
+#   1. `api.hdmp.cn` 的 A 记录已指向本机（否则 certbot 签发会失败）
+#   2. 已安装 node + pm2
+#
+# 用法：bash setup-api.sh
+
+set -euo pipefail
+
+APP_DIR="${APP_DIR:-/opt/hdmp-api}"
+NGINX_SITE="/etc/nginx/sites-available/hdmp-api"
+CERT_NAME="${CERT_NAME:-api.hdmp.cn}"
+
+log() { echo "[$(date '+%F %T')] $*"; }
+
+# ---------- 1. 应用 ----------
+log "安装应用到 ${APP_DIR}"
+mkdir -p "$APP_DIR/data"
+if [ -d "$(dirname "$0")/../api-server" ]; then
+  cp -a "$(dirname "$0")/../api-server/." "$APP_DIR/"
+  rm -rf "$APP_DIR/node_modules" "$APP_DIR/.git"
+fi
+chmod 700 "$APP_DIR/data"
+
+# ---------- 2. PM2 ----------
+if ! command -v pm2 >/dev/null 2>&1; then
+  log "未找到 pm2，请先 npm i -g pm2"
+  exit 1
+fi
+cd "$APP_DIR"
+log "启动 pm2 应用"
+pm2 start ecosystem.config.js --env production 2>&1 | tail -3 || pm2 restart hdmp-rustdesk-api
+pm2 save 2>/dev/null || true
+
+# ---------- 3. nginx ----------
+log "写入 nginx 站点 ${NGINX_SITE}"
+cat > "$NGINX_SITE" <<EOF
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${CERT_NAME};
+
+    location / {
+        proxy_pass http://127.0.0.1:21114;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 120s;
+        # 录制上传体积较大
+        client_max_body_size 512m;
+    }
+}
+EOF
+ln -sf "$NGINX_SITE" /etc/nginx/sites-enabled/hdmp-api
+nginx -t
+systemctl reload nginx
+
+# ---------- 4. 证书 ----------
+if certbot certificates 2>/dev/null | grep -q "$CERT_NAME"; then
+  log "证书已存在，跳过签发"
+else
+  log "签发证书（需要 ${CERT_NAME} 已解析到本机）"
+  certbot --nginx -d "$CERT_NAME" --non-interactive --agree-tos --register-unsafely-without-email \
+    --redirect || log "certbot 失败：请检查 DNS 解析后重跑本脚本"
+fi
+
+# ---------- 5. 校验 ----------
+log "本机自检"
+curl -s -m 5 http://127.0.0.1:21114/ | head -c 400; echo
+log "完成。管理员令牌请用：ADMIN_TOKEN='<随机串>' pm2 restart hdmp-rustdesk-api --update-env"
