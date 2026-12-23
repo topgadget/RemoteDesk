@@ -72,7 +72,8 @@ git submodule status          # 必须是我们的 sha，不是 upstream 的
 
 ## 5. 备份：把 submodule 改动同时存成 patch
 
-`deploy/patches/hbb_common-phase1.patch` 是 `libs/hbb_common` 那次提交的 `git format-patch` 输出。
+`deploy/patches/hbb_common-phase1.patch` 是 `libs/hbb_common` 上 `feature/hdmp-phase1`
+分支两个提交的 `git format-patch` 输出，**单个 UTF-8 文件**，内含 `[PATCH 1/2]` 与 `[PATCH 2/2]`。
 即使 submodule 出了岔子，也可以这样重建：
 
 ```bash
@@ -80,6 +81,16 @@ cd libs/hbb_common
 git checkout main
 git am ../../deploy/patches/hbb_common-phase1.patch
 ```
+
+重新生成时用 `cmd /c` 重定向，**不要**用 PowerShell 5.1 的 `>`：
+
+```bash
+cmd /c "git format-patch 4aa4ed2..feature/hdmp-phase1 --stdout > ../../deploy/patches/hbb_common-phase1.patch"
+```
+
+PowerShell 5.1 的 `>` 会按 UTF-16LE + BOM 写文件，git 随即把它判成二进制
+（`git diff --stat` 显示 `Bin`，`git am` 报 "Patch format detection failed"）。
+`cmd` 的重定向是原始字节透传，git 写出来的就是 UTF-8。
 
 ---
 
