@@ -38,7 +38,9 @@ $env:VCPKG_ROOT = $VcpkgRoot
 $env:VCPKG_DEFAULT_HOST_TRIPLET = "x64-windows-static"
 $env:LIBCLANG_PATH = "$LlvmRoot\bin"
 $env:FLUTTER_STORAGE_BASE_URL = "https://storage.flutter-io.cn"
-$env:PUB_HOSTED_URL = "https://pub.flutter-io.cn"
+# 不设 PUB_HOSTED_URL：pubspec.lock 逐包记录 url:，设成镜像后全部 hosted 条目
+# 判为不匹配，--enforce-lockfile 恒 exit 65；pub.dev 实测直连可达（~1.5s）。
+# FLUTTER_STORAGE_BASE_URL 只影响 SDK 工件下载、不进 lock，保留。
 $env:PATH = "$ToolsDir\ninja;$ToolsDir\nasm;$FlutterRoot\bin;$env:PATH"
 
 foreach ($exe in @("cargo", "cmake", "ninja", "nasm")) {
@@ -82,7 +84,13 @@ if (-not $SkipFlutter) {
     Step "flutter pub get"
     Push-Location flutter
     & "$FlutterRoot\bin\flutter.bat" pub get --enforce-lockfile
+    $rc = $LASTEXITCODE
     Pop-Location
+    # pub get 在 --enforce-lockfile 解析失败时 exit 65（lock 与 pubspec.yaml 不同步）；
+    # 插件 symlink 建不了（非管理员、无开发者模式）时 exit 1——下一步的 junction
+    # 会顶替它们，所以只有 65 是致命错误。
+    if ($rc -eq 65) { throw "flutter pub get --enforce-lockfile 失败（exit 65）：pubspec.lock 与 pubspec.yaml 不同步；先手动 flutter pub get 重新生成 lockfile 并提交（见 build-windows.md §2.3）" }
+    if ($rc -ne 0) { Write-Host "  pub get 退出码 $rc（大概率是插件 symlink 步骤，下一步 junction 接管）" }
 }
 
 # ------------------------------------------------------------------ plugin links

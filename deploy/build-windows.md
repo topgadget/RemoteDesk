@@ -174,6 +174,22 @@ cd flutter
 flutter pub get --enforce-lockfile
 ```
 
+> **已知问题（2026-12 实测记录，已闭环）**：这一步曾报 *"Unable to satisfy
+> pubspec.yaml using pubspec.lock"*，而 build-windows.ps1 当时不检查退出码，
+> 错误被静默吞掉（后面 `flutter build` 自己重新 pub get，整体仍 exit 0）。
+> 根因有两层：① 当时 pubspec.lock 与 pubspec.yaml 不同步，ecab79a 重新生成
+> 并提交了 lockfile（git 依赖 `ref:` 的引号规范化）后消除；② 脚本曾设
+> `PUB_HOSTED_URL=https://pub.flutter-io.cn`（国内镜像）——pubspec.lock 逐包
+> 记录 `url:`，设镜像后全部 hosted 条目判为不匹配，`--enforce-lockfile` 仍
+> exit 65，普通 `pub get` 则把 lock 改写成镜像 URL（241+/241-，另有一个包
+> 2.2.4→2.3.0）。pub.dev 实测直连可达（~1.5s，tarball CDN 同），故脚本不再
+> 设 `PUB_HOSTED_URL`（仅保留 `FLUTTER_STORAGE_BASE_URL`，它只影响 SDK 工件
+> 下载、不进 lock）。退出码检查的语义：**65 = 解析失败，throw**；**1 = 插件
+> symlink 建不了（非管理员、无开发者模式），仅警告**——下一步的 junction 会
+> 顶替它们，干净机器上 pub get 在 junction 建好之前必然 exit 1，严格 throw
+> 会卡死该流程。若再遇到 exit 65：确认没设 `PUB_HOSTED_URL` 后，手动
+> `flutter pub get` 重新生成 lockfile、确认 diff 合理后提交。
+
 ### 2.4 构建
 
 ```powershell
