@@ -82,6 +82,7 @@ git remote set-url origin https://github.com/topgadget/rustdesk_hbb_common.git
 | 子模块 | 78e6d01 | 219206b | feat(hdmp): self-hosted endpoints |
 | 子模块 | 0369773 | da27951 | fix(hdmp): RS_PUB_KEY raw |
 | 子模块 | da27951 | c385711 | docs(hdmp): auto-update off explicit |
+| 子模块 | c385711 | ce18523 | chore(hdmp): AGPL license |
 
 **改写历史后子模块 sha 会变，以下三处必须同步**：
 1. 主仓库 gitlink（`git ls-tree HEAD libs/hbb_common`）——改写时用 index-filter 同步；
@@ -90,17 +91,23 @@ git remote set-url origin https://github.com/topgadget/rustdesk_hbb_common.git
 
 三处漏任何一处，别人 clone 都会拿到 GitHub 上不存在的 submodule commit。
 
-## 3. 推送顺序（尚未执行）
+## 3. 推送顺序（2026-12-24 已执行）
 
 先推子模块、再推主仓库——主仓库的 gitlink 指向子模块提交，它必须先存在于 GitHub，
 否则别人 `git submodule update` 失败：
 
 ```bash
 cd libs/hbb_common
-git push -u origin feature/hdmp-phase1          # 4aa4ed2 + 219206b + da27951 + c385711
+git push -u origin feature/hdmp-phase1          # 4aa4ed2 + 219206b + da27951 + c385711 + ce18523
 cd ../..
 git push -u origin feature/hdmp-phase1-rebrand
 ```
+
+> 本机执行注记：insteadOf 把 URL 改写成代理 host（实际生效的是全局那条
+> gh-proxy.com），GCM 按代理 host 找凭据、找不到会弹交互窗或直接失败；
+> 执行时设 `GIT_TERMINAL_PROMPT=0`、`GCM_INTERACTIVE=never`，并用
+> `-c "http.https://<代理host>/.extraheader=Authorization: Basic <b64(user:token)>"`
+> 显式带认证。
 
 **push 前先确认体积/对象数**：
 
@@ -109,12 +116,15 @@ git count-objects -vH                         # pack 体积
 git rev-list --objects HEAD | wc -l           # HEAD 可达对象数
 ```
 
-现状：两个仓库都是**浅克隆**——主仓库只有 10 个提交（`e52d5a3` 是浅边界，
-约 1453 个对象、7.6 MiB），子模块 3 个提交（约 215 KiB）。直接推非常小。两个选择：
-- 按浅历史直接推（快，但 GitHub 上的历史到 `e52d5a3` 截断）；
-- 先 `git fetch --unshallow gitee` 补全上游历史（上游全量在数百 MiB 量级，
-  仍在 GitHub 单次 push 2 GiB 限制内），再推——fork 出处更完整，
-  以后 merge 上游也不用重新拉历史。
+现状（2026-12-24，方案 B 已执行）：两个仓库原先都是浅克隆（主仓库浅边界
+`e52d5a3`、18 个提交、7.6 MiB；子模块浅边界 `4aa4ed2`、4 个提交）。浅克隆
+直接推会失败：thin pack 引用了边界提交的父对象 `4bc7c921`，而空远端没有它
+（`remote: fatal: did not receive expected object 4bc7c921...`）。已分别
+`git fetch --unshallow`（主仓库走 gitee——其 master 头恰为 `e52d5a3`，历史
+越过浅边界；子模块走 upstream）补全：主仓库 11860 个提交、pack 63.57 MiB，
+子模块 498 个提交、pack 1.06 MiB，`git fsck` 无缺失对象。选 B 而非按浅历史
+截断推送：GitHub 上是完整历史，将来 `git merge upstream/master` 同步上游
+不用重新拉历史。
 
 只推分支，不要用 `--all` / `--tags`，避免把 `backup-pre-rewrite`、`refs/original/*` 推上去。
 
@@ -127,14 +137,14 @@ git rev-list --objects HEAD | wc -l           # HEAD 可达对象数
 ```bash
 git clone --recurse-submodules https://github.com/topgadget/RemoteDesk.git rd-verify
 cd rd-verify
-git submodule status          # 必须是 c3857111...，不是上游的 sha
+git submodule status          # 必须是 ce18523d...，不是上游的 sha
 ```
 
 ## 5. 备份：把 submodule 改动同时存成 patch
 
 `deploy/patches/hbb_common-phase1.patch` 是 `libs/hbb_common` 上 `feature/hdmp-phase1`
-分支三个提交的 `git format-patch` 输出，**单个 UTF-8 文件**，内含 `[PATCH 1/3]`、`[PATCH 2/3]`
-与 `[PATCH 3/3]`。其中三行 `From` 是当前子模块 sha（219206b / da27951 / c385711）。
+分支四个提交的 `git format-patch` 输出，**单个 UTF-8 文件**，内含 `[PATCH 1/4]`、`[PATCH 2/4]`、
+`[PATCH 3/4]` 与 `[PATCH 4/4]`。其中四行 `From` 是当前子模块 sha（219206b / da27951 / c385711 / ce18523）。
 即使 submodule 出了岔子，也可以这样重建：
 
 ```bash
