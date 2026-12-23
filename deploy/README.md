@@ -52,6 +52,19 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 把打印出来的那串 base64 **原样**回填到客户端 `libs/hbb_common/src/config.rs` 的 `RS_PUB_KEY`
 ——它是 `id_ed25519.pub` 的原始内容（解码后 32 字节），**不要再 base64 一次**。
 
+## 客户端下载地址
+
+- 下载页（列真实存在的安装包 + 大小 + sha256）：<https://api.hdmp.cn/releases/latest>
+- 直链：<https://api.hdmp.cn/downloads/RemoteDesk-1.5.5-portable.exe>
+- 静态目录在服务器 `/var/www/hdmp-downloads/`，由 `setup-api.sh` 创建，
+  nginx 在 hdmp-api 站点里用 `location /downloads/ { alias ...; }` 暴露。
+  不用 hdmp.cn 官网（那是另一个 Next.js 站点，/downloads 会 308 到它的 /en/downloads）。
+- 校验：下载后比对 sha256（Windows：`Get-FileHash <文件> -Algorithm SHA256`）。
+  每个安装包旁边放一个 `<文件名>.sha256` 旁文件，下载页会读它；上传新构建时
+  两个文件一起放（只放 exe 不放旁文件，页面就只标大小不标 sha）。
+- 当前构建（2026-12-24）：`RemoteDesk-1.5.5-portable.exe`，
+  24467456 字节，sha256 `84954eb009e483188b3ed6226be3f5cc2a8c1ea9eccc1b39c027a8e64a388b2c`。
+
 ## 关键运维要点
 
 1. **`/root/.rustdesk/id_ed25519` 必须备份**。这是服务器身份密钥：

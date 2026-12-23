@@ -31,6 +31,8 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const RELEASE_URL = process.env.RELEASE_URL || 'https://api.hdmp.cn/releases/latest';
 const SITE_URL = process.env.SITE_URL || 'https://hdmp.cn';
+const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || '/var/www/hdmp-downloads';
+const DOWNLOAD_URL_BASE = process.env.DOWNLOAD_URL_BASE || 'https://api.hdmp.cn/downloads';
 
 const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
 const STRATEGY_FILE = path.join(DATA_DIR, 'strategy.json');
@@ -223,6 +225,34 @@ async function handle(req, res) {
 
   // ---- 更新页（hbbs -u 指向这里）----
   if (route === '/releases/latest' && req.method === 'GET') {
+    // 只列下载目录里真实存在的文件：列了不存在的东西比不列更糟。
+    // sha256 读上传时写的旁文件 <name>.sha256；没有旁文件就只标大小。
+    let items = [];
+    try {
+      items = fs
+        .readdirSync(DOWNLOAD_DIR)
+        .filter((f) => !f.endsWith('.sha256'))
+        .map((f) => {
+          let sha = '';
+          try {
+            sha =
+              fs.readFileSync(path.join(DOWNLOAD_DIR, `${f}.sha256`), 'utf8').trim().split(/\s+/)[0] || '';
+          } catch (_) {}
+          return { name: f, size: fs.statSync(path.join(DOWNLOAD_DIR, f)).size, sha };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch (_) {
+      items = [];
+    }
+    const rows = items
+      .map(
+        (f) =>
+          `  <li><a href="${DOWNLOAD_URL_BASE}/${encodeURIComponent(f.name)}">${f.name}</a>` +
+          ` (${(f.size / 1048576).toFixed(1)} MiB)` +
+          (f.sha ? `<br><code>sha256: ${f.sha}</code>` : '') +
+          `</li>`
+      )
+      .join('\n');
     const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>HDMP 客户端下载</title>
@@ -231,13 +261,11 @@ h1{font-size:22px}code{background:#f4f4f5;padding:2px 6px;border-radius:4px}
 li{margin:6px 0}</style></head>
 <body>
 <h1>HDMP 远控客户端</h1>
-<p>本文档由自建服务生成，请在此处放置各平台的安装包：</p>
+<p>以下为自建部署实际提供的客户端安装包（当前仅 Windows x64；macOS / Linux 等实际构建出来后再上架，不列不存在的文件）：</p>
 <ul>
-  <li>Windows x64：<code>rustdesk-hdmp-windows-x64.exe</code></li>
-  <li>macOS：<code>rustdesk-hdmp-macos-universal.dmg</code></li>
-  <li>Linux：<code>rustdesk-hdmp-linux-amd64.deb</code></li>
+${rows || '  <li>（下载目录为空）</li>'}
 </ul>
-<p>下载地址前缀：<code>${SITE_URL}/downloads/</code></p>
+<p>下载地址前缀：<code>${DOWNLOAD_URL_BASE}/</code></p>
 <p>升级说明：本客户端为自建定制版，<b>请勿升级到官方版本</b>，否则会与本服务器的密钥不匹配。</p>
 </body></html>`;
     sendText(res, 200, html, 'text/html; charset=utf-8');

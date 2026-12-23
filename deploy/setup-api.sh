@@ -12,6 +12,7 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/opt/hdmp-api}"
 NGINX_SITE="/etc/nginx/sites-available/hdmp-api"
 CERT_NAME="${CERT_NAME:-api.hdmp.cn}"
+DOWNLOAD_DIR="${DOWNLOAD_DIR:-/var/www/hdmp-downloads}"
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
@@ -23,6 +24,10 @@ if [ -d "$(dirname "$0")/../api-server" ]; then
   rm -rf "$APP_DIR/node_modules" "$APP_DIR/.git"
 fi
 chmod 700 "$APP_DIR/data"
+
+# 客户端下载目录（nginx /downloads/ 的 alias 目标；worker 用户需可读，755）
+mkdir -p "$DOWNLOAD_DIR"
+chmod 755 "$DOWNLOAD_DIR"
 
 # ---------- 2. PM2 ----------
 if ! command -v pm2 >/dev/null 2>&1; then
@@ -53,6 +58,11 @@ server {
         # 录制上传体积较大
         client_max_body_size 512m;
     }
+
+    # 客户端安装包静态目录（/releases/latest 页面列出的下载链接指向这里）
+    location /downloads/ {
+        alias ${DOWNLOAD_DIR}/;
+    }
 }
 EOF
 ln -sf "$NGINX_SITE" /etc/nginx/sites-enabled/hdmp-api
@@ -61,7 +71,11 @@ systemctl reload nginx
 
 # ---------- 4. 证书 ----------
 if certbot certificates 2>/dev/null | grep -q "$CERT_NAME"; then
-  log "证书已存在，跳过签发"
+  # 上面的 cat > 会把 certbot 之前写进同一文件的 443/证书段清掉；
+  # 证书已存在时让 certbot 重新套用一次 nginx TLS 配置，否则 HTTPS 会断。
+  log "证书已存在，让 certbot 重新套用 TLS 配置"
+  certbot --nginx -d "$CERT_NAME" --non-interactive --agree-tos --register-unsafely-without-email \
+    --redirect || log "certbot 重配置失败：手工执行 certbot --nginx -d $CERT_NAME --redirect"
 else
   log "签发证书（需要 ${CERT_NAME} 已解析到本机）"
   certbot --nginx -d "$CERT_NAME" --non-interactive --agree-tos --register-unsafely-without-email \
