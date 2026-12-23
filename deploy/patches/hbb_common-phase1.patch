@@ -1,5 +1,5 @@
-From 78e6d017b673c981e4bddaba64620ee4695ea85a Mon Sep 17 00:00:00 2001
-From: HDMP Build <build@hdmp.cn>
+From 219206b3a59e7fbff77a6462d5ee78abc988a1a2 Mon Sep 17 00:00:00 2001
+From: Foster <17593087+topgadget@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 17:49:23 +0800
 Subject: [PATCH 1/2] feat(hdmp): point the client at the self-hosted endpoints
 
@@ -92,8 +92,8 @@ index 5039545..0db7a0f 100644
 2.55.0.windows.5
 
 
-From 0369773c110e54ab256e90017d310ad208cbb1ff Mon Sep 17 00:00:00 2001
-From: HDMP Build <build@hdmp.cn>
+From da27951f29f657cc6689248f46d58ab9500689d8 Mon Sep 17 00:00:00 2001
+From: Foster <17593087+topgadget@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:35:10 +0800
 Subject: [PATCH 2/2] fix(hdmp): RS_PUB_KEY must be the raw key, not a second
  base64 of it
