@@ -53,7 +53,7 @@ git remote set-url origin https://github.com/topgadget/rustdesk_hbb_common.git
 
 ## 2. 作者身份改写（已做）
 
-主仓库上游 base 之上的 9 个 hdmp 提交、子模块的 2 个提交，author + committer
+主仓库上游 base 之上的 9 个 hdmp 提交、子模块的 3 个提交，author + committer
 统一改写为：
 
     Foster <17593087+topgadget@users.noreply.github.com>
@@ -81,6 +81,7 @@ git remote set-url origin https://github.com/topgadget/rustdesk_hbb_common.git
 | 主 | d82f759 | 5c31bb3 | fix(hdmp): setup-docs.sh proxy |
 | 子模块 | 78e6d01 | 219206b | feat(hdmp): self-hosted endpoints |
 | 子模块 | 0369773 | da27951 | fix(hdmp): RS_PUB_KEY raw |
+| 子模块 | da27951 | c385711 | docs(hdmp): auto-update off explicit |
 
 **改写历史后子模块 sha 会变，以下三处必须同步**：
 1. 主仓库 gitlink（`git ls-tree HEAD libs/hbb_common`）——改写时用 index-filter 同步；
@@ -96,7 +97,7 @@ git remote set-url origin https://github.com/topgadget/rustdesk_hbb_common.git
 
 ```bash
 cd libs/hbb_common
-git push -u origin feature/hdmp-phase1          # 4aa4ed2 + 219206b + da27951
+git push -u origin feature/hdmp-phase1          # 4aa4ed2 + 219206b + da27951 + c385711
 cd ../..
 git push -u origin feature/hdmp-phase1-rebrand
 ```
@@ -126,14 +127,14 @@ git rev-list --objects HEAD | wc -l           # HEAD 可达对象数
 ```bash
 git clone --recurse-submodules https://github.com/topgadget/RemoteDesk.git rd-verify
 cd rd-verify
-git submodule status          # 必须是 da27951f...，不是上游的 sha
+git submodule status          # 必须是 c3857111...，不是上游的 sha
 ```
 
 ## 5. 备份：把 submodule 改动同时存成 patch
 
 `deploy/patches/hbb_common-phase1.patch` 是 `libs/hbb_common` 上 `feature/hdmp-phase1`
-分支两个提交的 `git format-patch` 输出，**单个 UTF-8 文件**，内含 `[PATCH 1/2]` 与 `[PATCH 2/2]`。
-其中两行 `From` 已是身份改写后的新 sha（219206b / da27951）。
+分支三个提交的 `git format-patch` 输出，**单个 UTF-8 文件**，内含 `[PATCH 1/3]`、`[PATCH 2/3]`
+与 `[PATCH 3/3]`。其中三行 `From` 是当前子模块 sha（219206b / da27951 / c385711）。
 即使 submodule 出了岔子，也可以这样重建：
 
 ```bash

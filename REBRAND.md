@@ -185,3 +185,48 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 ### Phase 2
 
 - [ ] OIDC 账号体系、录制上传、团队管理后台
+
+## 7. 版本更新策略（当前关闭）
+
+### 现状：关闭，且是有意设计
+
+- **自动检查**：`check_software_update()`（src/common.rs）首行遇 `is_custom_client()` 即返回；
+  `is_custom_client()` = `get_app_name() != "RustDesk"`，我们的 `APP_NAME = "RemoteDesk"` → 恒真。
+- **updater 线程周期检查**（src/updater.rs `check_update(false)`）：Windows 上该线程只在
+  `start_all()` 里 `is_installed() && is_server()` 时启动（rendezvous_mediator.rs:324，即
+  已安装的服务进程），启动后还受本地选项 `allow-auto-update` 门控。
+- **手动入口**：Flutter 侧 `checkUpdate()`（flutter/lib/common.dart）被 `bind.isCustomClient()`
+  整段跳过；`manually_check_update()` 在本构建里没有调用者。
+- 结论：当前构建在常规（非服务）运行下**客户端不会发起任何更新请求**。唯一能打到
+  `/version/latest` 的路径是已安装服务进程 + `allow-auto-update = 'Y'`（启动 30 秒后
+  `INITIAL_CHECK_DELAY`，updater 线程 POST 一次）。
+- 实测边界（2026-12-24，非管理员机器）：用 `--server` + 伪 `ProgramFiles` 安装目录可以让
+  `is_server()` / `is_installed()` 成立，但交互进程会停在 SCM 服务控制分发器
+  （`start_os_service()`），线程不触发；端到端复现该路径需要真正的服务安装（要管理员）。
+
+### 为什么响应是"无可用更新"
+
+客户端 `process_software_update_check_response` → `release_id_from_update_url()`（src/common.rs）
+只认 `https://github.com/rustdesk/rustdesk/releases/tag/<id>`；`/version/latest`
+（api-server/server.js）**故意**返回 `{"url": "https://api.hdmp.cn/releases/latest"}`
+（非该形式；客户端用 POST，端点 GET/POST 都应答）→ 解析失败 → `clear_software_update_url()`
+→ 客户端安静落到"无可用更新"，不弹错、也不回落官方端点。**不要**把这个函数"修好"到能解析
+我们的 URL，否则客户端会以为有更新而去下官方包。
+
+### 为什么安全
+
+客户端二进制里 `api.rustdesk.com` / `rustdesk.com` / `rustdesk.net` / `rs-ny.rustdesk.com`
+出现次数为 **0**（2026-12-24 对新构建的 librustdesk.dll 复测，target 与 flutter bundle 两份
+均 0/0/0/0）；运行路径上没有官方端点残留可供误回落。`hbbs` 的
+`-u https://api.hdmp.cn/releases/latest` 是服务器侧更新页地址，与客户端检查无关；该页由
+server.js 生成，只列真实存在的文件。
+
+### 将来开自建自动升级（两件事必须同时做，缺一个静默失败）
+
+1. 放宽 `release_id_from_update_url()`（src/common.rs）接受我们自己的 release URL 形式
+   （例如 `https://api.hdmp.cn/releases/tag/<id>`）；
+2. `/version/latest`（api-server/server.js）返回该 release 的真实 URL + 可解析的 release id。
+
+改完照常规流程：cargo 增量构建 → grep 新二进制确认官方端点计数仍为 0 → 装服务 +
+`allow-auto-update = 'Y'` 实测一次（nginx 日志 `POST /version/latest` 200、客户端日志是
+解析失败而非崩溃）。

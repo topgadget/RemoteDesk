@@ -1,7 +1,7 @@
 From 219206b3a59e7fbff77a6462d5ee78abc988a1a2 Mon Sep 17 00:00:00 2001
 From: Foster <17593087+topgadget@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 17:49:23 +0800
-Subject: [PATCH 1/2] feat(hdmp): point the client at the self-hosted endpoints
+Subject: [PATCH 1/3] feat(hdmp): point the client at the self-hosted endpoints
 
 The client must never talk to the official RustDesk infrastructure, and it must
 verify our own rendezvous server instead of the official one.
@@ -95,7 +95,7 @@ index 5039545..0db7a0f 100644
 From da27951f29f657cc6689248f46d58ab9500689d8 Mon Sep 17 00:00:00 2001
 From: Foster <17593087+topgadget@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 18:35:10 +0800
-Subject: [PATCH 2/2] fix(hdmp): RS_PUB_KEY must be the raw key, not a second
+Subject: [PATCH 2/3] fix(hdmp): RS_PUB_KEY must be the raw key, not a second
  base64 of it
 
 get_rs_pk() decodes the value and requires exactly 32 bytes. The previous
@@ -137,6 +137,76 @@ index 88217a4..bb88a3b 100644
  
  // Fork: this deployment's own endpoints, in one place, so a move to another domain is a
  // single edit here. No official RustDesk endpoint may survive in the client's runtime path:
+-- 
+2.55.0.windows.5
+
+
+From c3857111e63f1f0f0050eda488c9736fa41a16a5 Mon Sep 17 00:00:00 2001
+From: Foster <17593087+topgadget@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:35:43 +0800
+Subject: [PATCH 3/3] docs(hdmp): make the disabled auto-update explicit at
+ BRAND_UPDATE_URL
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+现象：自动版本检查的关闭状态只体现在 is_custom_client() 的早退里，读
+BRAND_UPDATE_URL 常量的人看不出"这是有意关闭、为什么安全、将来怎么开"。
+
+根因：非缺陷，是文档缺失——关闭是上游官方机制（APP_NAME != "RustDesk"），
+但没有任何一处代码说明这件事。
+
+做法：在 BRAND_UPDATE_URL 常量上方加注释块，写明四件事：
+- 自动检查被 check_software_update() 的 is_custom_client() 早退关闭，
+  updater 线程周期检查另受 allow-auto-update 选项门控；
+- 任何更新检查唯一能到达的 URL 是本部署自己的 /version/latest，它故意
+  返回非 github.com/rustdesk/rustdesk/releases/tag/<id> 形式，客户端
+  release_id_from_update_url() 解析失败后安静落到"无可用更新"；
+- 安全性依据：客户端二进制里 api.rustdesk.com / rustdesk.com /
+  rustdesk.net / rs-ny.rustdesk.com 出现次数为 0；
+- 将来开自建自动升级必须同时做两件事（放宽 release_id_from_update_url +
+  /version/latest 返回真实 release URL 与可解析 id），缺一个静默失败。
+只加注释，不改任何代码行为。
+
+验证：cargo build --locked --features flutter --lib --release 增量通过；
+新 librustdesk.dll 里四个官方端点字符串计数仍为 0；注释不进二进制字符串表。
+---
+ src/config.rs | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/src/config.rs b/src/config.rs
+index bb88a3b..82415b8 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -135,6 +135,28 @@ pub const RS_PUB_KEY: &str = "F40Nst+6MvPPyClo4dvcK0vb7rPToc5l5CqrePBWKOI=";
+ // rendezvous server all read from these.
+ pub const BRAND_API_SERVER: &str = "https://api.hdmp.cn";
+ pub const BRAND_WEBSITE: &str = "https://hdmp.cn";
++// Fork: version-update policy, deliberately OFF for this deployment.
++//
++// - The automatic check never fires: `check_software_update()` (src/common.rs in the
++//   root crate) returns immediately when `is_custom_client()` is true, and that is
++//   true for us because APP_NAME above is "RemoteDesk" != "RustDesk". The updater
++//   thread's periodic check is gated the same way unless the local option
++//   `allow-auto-update` is turned on.
++// - The only URL any update check can reach is BRAND_UPDATE_URL: our own
++//   https://api.hdmp.cn/version/latest. It answers with a url that is NOT a
++//   github.com/rustdesk/rustdesk/releases/tag/<id> link on purpose, so
++//   `release_id_from_update_url()` (src/common.rs) bails and the client settles on
++//   "no update available" instead of reaching for official servers.
++// - Why that is safe: the client binary contains zero occurrences of
++//   api.rustdesk.com / rustdesk.com / rustdesk.net / rs-ny.rustdesk.com, so no
++//   official endpoint survives even as an accidental fallback.
++// - To turn self-hosted auto-update ON later, BOTH must change together or the
++//   check keeps failing silently:
++//     a) relax `release_id_from_update_url()` to accept this deployment's release
++//        URL shape (it currently only accepts rustdesk/rustdesk tag paths);
++//     b) make /version/latest return that release's real URL with a parseable
++//        release id.
++//   Operational side: REBRAND.md, section "版本更新策略".
+ pub const BRAND_UPDATE_URL: &str = "https://api.hdmp.cn/version/latest";
+ 
+ pub const RENDEZVOUS_PORT: i32 = 21116;
 -- 
 2.55.0.windows.5
 

@@ -218,7 +218,16 @@ async function handle(req, res) {
   }
 
   // ---- 版本检查 ----
-  if (route === '/version/latest' && req.method === 'GET') {
+  // 刻意设计：本部署不提供自动更新。客户端（src/common.rs 的
+  // release_id_from_update_url）只认 github.com/rustdesk/rustdesk/releases/tag/<id>
+  // 形式的 url；这里故意返回我们自己的 releases 页地址（非该形式），客户端解析
+  // 失败后安静地落到"无可用更新"——不弹错、也不会回落官方端点（客户端二进制里
+  // 官方端点出现次数为 0）。注意客户端用的是 POST，所以 GET/POST 都要应答。
+  // 将来要开自建自动升级，两边必须同时改（见 REBRAND.md「版本更新策略」）：
+  //   a) 放宽 release_id_from_update_url() 接受我们自己的 release URL 形式；
+  //   b) 本端点返回该 release 的真实 URL + 可解析的 release id。
+  //   缺任何一个都会静默失败。
+  if (route === '/version/latest' && (req.method === 'GET' || req.method === 'POST')) {
     sendJson(res, 200, { url: RELEASE_URL });
     return;
   }
