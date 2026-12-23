@@ -124,7 +124,14 @@ ps -o pid,rss,comm -C hbbs,hbbr || true
 
 log "服务器公钥（回填到客户端 libs/hbb_common/src/config.rs 的 RS_PUB_KEY）"
 if [ -f "$WORK_DIR/id_ed25519.pub" ]; then
-  base64 -w0 "$WORK_DIR/id_ed25519.pub"; echo
+  # id_ed25519.pub 的内容本身就是公钥的 base64（解码后正好 32 字节），原样回填即可。
+  # 不要再 base64 一次：客户端 get_rs_pk() 要求解码后正好 32 字节，二次 base64 解出
+  # 44 字节会让每次密钥交换都报 invalid public key from rendezvous server，
+  # 而设备注册却照常成功，极难察觉。
+  KEY="$(tr -d '\r\n' < "$WORK_DIR/id_ed25519.pub")"
+  echo "$KEY"
+  BYTES="$(printf '%s' "$KEY" | base64 -d 2>/dev/null | wc -c)"
+  log "公钥 base64 解码后字节数 = ${BYTES}（必须为 32）"
 else
   echo "尚未生成，查看 journalctl -u rustdesk-hbbs.service"
 fi

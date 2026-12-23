@@ -48,8 +48,9 @@ RustDesk 的 hbbs/hbbr 是 Go 静态二进制，**原生运行的常驻内存约
 SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 ```
 
-脚本是幂等的，可重复执行。完成后会打印服务器 Ed25519 公钥（base64），
-需回填到客户端 `libs/hbb_common/src/config.rs` 的 `RS_PUB_KEY`。
+脚本是幂等的，可重复执行。完成后会打印服务器 Ed25519 公钥**及解码字节数自检**，
+把打印出来的那串 base64 **原样**回填到客户端 `libs/hbb_common/src/config.rs` 的 `RS_PUB_KEY`
+——它是 `id_ed25519.pub` 的原始内容（解码后 32 字节），**不要再 base64 一次**。
 
 ## 关键运维要点
 
