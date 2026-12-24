@@ -104,6 +104,7 @@ base64 -d <<< "$(cat /root/.rustdesk/id_ed25519)" | tail -c 32 | base64
 | macOS launchd label | `src/platform/macos.rs`×6 | `cn.hdmp.{AppName}_service` / `_server` |
 | Linux 二进制 / app id | `flutter/linux/CMakeLists.txt` | `BINARY_NAME=RemoteDesk`、`APPLICATION_ID=cn.hdmp.remotedesk` |
 | Linux 打包 | `res/`（desktop/service/DEBIAN 脚本）、`build.py`、`appimage/`、`flatpak/` | deb `remotedesk`、`/usr/bin/remotedesk`、AppImage/flatpak id `cn.hdmp.RemoteDesk` |
+| 图标资产全量重绘 | 生成脚本 `res/gen_remotedesk_icons.py`；产物：`res/icon.png`、`res/mac-icon.png`、`res/32x32.png`、`res/64x64.png`、`res/128x128.png`、`res/128x128@2x.png`、`res/icon.ico`、`res/tray-icon.ico`、`res/scalable.svg`、`res/mac-tray-dark-x2.png`、`res/mac-tray-light-x2.png`、`flutter/assets/icon.svg`、`flutter/macos/Runner/AppIcon.icns`、`flutter/windows/runner/resources/app_icon.ico` | 靛蓝渐变圆角方块（#4F46E5→#312E81）+ 白色 "R" + 右上角白色显示器徽标；"R" 字形来源 DejaVu Sans Bold，许可证 `res/DejaVu-LICENSE.txt`（2026-12-24 完成） |
 
 **命名标识符（Phase 1b 定案）**：`cn.hdmp.remotedesk` = macOS bundle id 与 Linux
 APPLICATION_ID；`cn.hdmp.RemoteDesk` = Flatpak / AppImage app id；`remotedesk` = Linux
@@ -117,14 +118,25 @@ APPLICATION_ID；`cn.hdmp.RemoteDesk` = Flatpak / AppImage app id；`remotedesk`
   `cn.hdmp.remotedesk`，launchd label `cn.hdmp.{AppName}_service/_server`
 - Android 包名 `com.carriez.flutter_hbb`（改动需同步 JNI 导出符号，见 `AGENTS.md` 的 Android JNI 章节）
 - ~~Flatpak app id `com.rustdesk.RustDesk`~~ —— **已改**：`cn.hdmp.RemoteDesk`
-- `res/icons/` 与托盘图标 —— 仍是 RustDesk 的图标
+- ~~`res/icons/` 与托盘图标~~ —— **已处理**（2026-12-24）：`res/icons/` 实为空目录（Git 不跟踪空目录），真正的图标在 `res/` 根下，已全部重绘替换（含托盘图标 `res/tray-icon.ico`、`res/mac-tray-*-x2.png`）
 - `src/lang/` 24 种语言（Phase 1 建议只保留 `zh-CN` 与 `en`，其余清空）
-- RPM `Vendor:` 字段仍为 `rustdesk <info@rustdesk.com>`
+- ~~RPM `Vendor:` 字段~~ —— **已修复**（2026-12-24）：`res/rpm-flutter.spec` 改为 `HDMP <info@hdmp.cn>`
+- ~~`Cargo.toml` `[package.metadata.bundle]`~~ —— **已改**（2026-12-24）：`name` → `RemoteDesk`、`identifier` → `cn.hdmp.remotedesk`（与 macOS/Linux 打包标识一致）
+- ~~`build.py` 的 `os.rename('rustdesk.deb', ...)` 与 `dpkg-deb -b tmpdeb remotedesk.deb` 文件名错配~~ —— **已修**（2026-12-24，两处：`build_deb_from_folder()` 与 `main()` 的 sciter 重打包段）；不修则对应 Linux deb 打包路径直接 FileNotFoundError
+- ~~`libs/portable/Cargo.toml` `[package.metadata.winres]`~~ —— **已改**（2026-12-24）：ProductName / OriginalFilename / FileDescription / LegalCopyright → `RemoteDesk` / `RemoteDesk.exe` / `RemoteDesk Remote Desktop` / `HDMP`；该块会写进线上发布的 Windows portable exe 的 PE 版本资源
 - `fastlane/metadata/android/*/full_description.txt`（9 个语言，含非 ASCII，**未改动**：多语言文件用 ANSI 代码页读写会破坏编码，留待 Android 阶段用 UTF-8 显式读写统一重写）
+
+**仍未处理的遗留**（留给 Phase 2，不影响发版产物）：
+
+- 根 `Cargo.toml` 的 `[package.metadata.winres]` 仍是上游值 —— 只影响不发布的 sciter 版 `rustdesk.exe`，改它会触发整个客户端 crate 重编译，零用户可见收益
+- `src/manual_update.rs` 的 `PUBLIC_MACOS_BUNDLE_ID` —— 本 fork 不走官方客户端更新通道
+- Android / iOS 启动图标仍是上游图（Phase 2）
+- `res/logo.svg`、`res/design.svg`、`res/logo-header.svg` 未被任何打包路径引用，仍是上游图
+- AppImage / flatpak 的 app id 是 `cn.hdmp.RemoteDesk`，与 `cn.hdmp.remotedesk` 的命名约定不一致（沿用上游写法，未改）
 
 > 上面这些"保留"项都会在成品界面上露出上游痕迹，属于**待清理的合规/品牌欠账**，
 > 不是遗漏。bundle id 与 Flatpak id 已在 Phase 1b（macOS/Linux 打包，2026-12-24）处理；
-> 图标仍待处理。
+> 图标已于 2026-12-24 全部重绘替换（生成脚本 `res/gen_remotedesk_icons.py`）。
 
 ## 2. 刻意保留的官方端点（以及原因）
 
@@ -187,7 +199,7 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 
 ### 产品收尾
 
-- [ ] 图标 / 托盘图标换掉（Phase 1b）
+- [x] 图标 / 托盘图标换掉（Phase 1b）——2026-12-24 完成：14 个资产全量重绘（生成脚本 `res/gen_remotedesk_icons.py`，字形 DejaVu Sans Bold）
 - [x] macOS bundle id `com.carriez.rustdesk` → `cn.hdmp.remotedesk`（需同步 `macos.rs` 里 10 处硬编码）——2026-12-24 完成
 - [ ] Android 包名 / Flatpak app id（Phase 2）
 - [ ] `src/lang/` 精简为 `zh-CN` + `en`
