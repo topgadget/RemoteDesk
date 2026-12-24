@@ -99,22 +99,32 @@ base64 -d <<< "$(cat /root/.rustdesk/id_ed25519)" | tail -c 32 | base64
 | 标题栏文字 | `flutter/lib/desktop/widgets/tabbar_widget.dart` | 托盘页标题 |
 | 打包器默认入口 | `libs/portable/generate.py`、`build.py` | 便携版打包指向 `RemoteDesk.exe` |
 | 深链 scheme 测试 | `flutter/test/uri_login_method_test.dart` | `remotedesk://` |
+| macOS 产品名 / bundle id | `flutter/macos/Runner/Configs/AppInfo.xcconfig`、`project.pbxproj`×3、`Info.plist` | `RemoteDesk.app`、`cn.hdmp.remotedesk`、URI scheme `remotedesk`（Phase 1b，2026-12-24） |
+| macOS xib 模块名 | `flutter/macos/Runner/Base.lproj/MainMenu.xib` | `customModule="RemoteDesk"`（跟随 PRODUCT_NAME，否则 xib 解析不到类） |
+| macOS launchd label | `src/platform/macos.rs`×6 | `cn.hdmp.{AppName}_service` / `_server` |
+| Linux 二进制 / app id | `flutter/linux/CMakeLists.txt` | `BINARY_NAME=RemoteDesk`、`APPLICATION_ID=cn.hdmp.remotedesk` |
+| Linux 打包 | `res/`（desktop/service/DEBIAN 脚本）、`build.py`、`appimage/`、`flatpak/` | deb `remotedesk`、`/usr/bin/remotedesk`、AppImage/flatpak id `cn.hdmp.RemoteDesk` |
+
+**命名标识符（Phase 1b 定案）**：`cn.hdmp.remotedesk` = macOS bundle id 与 Linux
+APPLICATION_ID；`cn.hdmp.RemoteDesk` = Flatpak / AppImage app id；`remotedesk` = Linux
+二进制、desktop/service 单元名与 URI scheme；`RemoteDesk` = 产品名（与 Windows 侧一致）。
 
 **仍然保留上游品牌标识**（Phase 1 有意不动，改动风险与收益不匹配）：
 
 - crate 名 `librustdesk` / DLL 名 `librustdesk.dll` —— 被 `src/client.rs`、`flutter/windows/runner/main.cpp`、
   `libs/scrap` 等多处硬编码，改名要动 ABI 层
-- macOS bundle id `com.carriez.rustdesk` 与 launchd label —— `src/platform/macos.rs` 里**硬编码**了
-  10 处 `com.carriez.*`，只改 `config::ORG` 会直接把 macOS 的 launchd 打崩
+- ~~macOS bundle id 与 launchd label~~ —— **已改**（Phase 1b，2026-12-24）：bundle id
+  `cn.hdmp.remotedesk`，launchd label `cn.hdmp.{AppName}_service/_server`
 - Android 包名 `com.carriez.flutter_hbb`（改动需同步 JNI 导出符号，见 `AGENTS.md` 的 Android JNI 章节）
-- Flatpak app id `com.rustdesk.RustDesk`
+- ~~Flatpak app id `com.rustdesk.RustDesk`~~ —— **已改**：`cn.hdmp.RemoteDesk`
 - `res/icons/` 与托盘图标 —— 仍是 RustDesk 的图标
 - `src/lang/` 24 种语言（Phase 1 建议只保留 `zh-CN` 与 `en`，其余清空）
 - RPM `Vendor:` 字段仍为 `rustdesk <info@rustdesk.com>`
 - `fastlane/metadata/android/*/full_description.txt`（9 个语言，含非 ASCII，**未改动**：多语言文件用 ANSI 代码页读写会破坏编码，留待 Android 阶段用 UTF-8 显式读写统一重写）
 
 > 上面这些"保留"项都会在成品界面上露出上游痕迹，属于**待清理的合规/品牌欠账**，
-> 不是遗漏。图标与 bundle id 建议在 Phase 1b（macOS/Linux 打包）一并处理。
+> 不是遗漏。bundle id 与 Flatpak id 已在 Phase 1b（macOS/Linux 打包，2026-12-24）处理；
+> 图标仍待处理。
 
 ## 2. 刻意保留的官方端点（以及原因）
 
@@ -178,7 +188,7 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 ### 产品收尾
 
 - [ ] 图标 / 托盘图标换掉（Phase 1b）
-- [ ] macOS bundle id `com.carriez.rustdesk` → `cn.hdmp.remotedesk`（需同步 `macos.rs` 里 10 处硬编码）
+- [x] macOS bundle id `com.carriez.rustdesk` → `cn.hdmp.remotedesk`（需同步 `macos.rs` 里 10 处硬编码）——2026-12-24 完成
 - [ ] Android 包名 / Flatpak app id（Phase 2）
 - [ ] `src/lang/` 精简为 `zh-CN` + `en`
 
