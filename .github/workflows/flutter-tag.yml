@@ -1,13 +1,10 @@
 name: Flutter Tag Build
 
 on:
+  # hdmp: 去掉 push: tags 触发——本 fork 不打版本 tag，留着是隐患（误推 tag 会完整
+  # 跑一遍上游 flutter-build.yml，产物上游命名并烧 Actions 额度）。分发由
+  # build-crossplatform.yml 负责；保留 workflow_dispatch 手动触发。
   workflow_dispatch:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - '[0-9]+.[0-9]+.[0-9]+'
-      - 'v[0-9]+.[0-9]+.[0-9]+-[0-9]+'
-      - '[0-9]+.[0-9]+.[0-9]+-[0-9]+'
 
 jobs:
   run-flutter-tag-build:

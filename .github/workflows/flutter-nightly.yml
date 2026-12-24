@@ -1,9 +1,11 @@
 name: Flutter Nightly Build
 
 on:
-  schedule:
-    # schedule build every night
-    - cron: "0 0 * * *"
+  # hdmp: 去掉上游的 schedule 触发（原 cron "0 0 * * *"，每天 0 点 UTC 在默认分支上跑）。
+  # 这是上游 RustDesk 的构建流程：完整跑 flutter-build.yml 的 18 个 job（含
+  # android/ios/web/sciter），产物是上游命名，纯烧 Actions 额度（12-24 已实测触发过
+  # 一次，run 51512304843，startup_failure）。本 fork 的 macOS/Linux 分发由
+  # build-crossplatform.yml（仅 workflow_dispatch）负责。保留手动触发备用。
   workflow_dispatch:
 
 jobs:
