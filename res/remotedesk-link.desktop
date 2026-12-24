@@ -1,11 +1,11 @@
 [Desktop Entry]
-Name=RustDesk
+Name=RemoteDesk
 NoDisplay=true
-MimeType=x-scheme-handler/rustdesk;
-TryExec=rustdesk
-Exec=rustdesk %u
-Icon=rustdesk
+MimeType=x-scheme-handler/remotedesk;
+TryExec=remotedesk
+Exec=remotedesk %u
+Icon=remotedesk
 Terminal=false
 Type=Application
 StartupNotify=false
-StartupWMClass=rustdesk
+StartupWMClass=remotedesk
