@@ -208,6 +208,22 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 - [ ] Android 包名 / Flatpak app id（Phase 2）
 - [ ] `src/lang/` 精简为 `zh-CN` + `en`
 
+### 2026-12-25 事故：macOS x86_64 dmg 打不开（"is damaged"）
+
+- **现象**：`RemoteDesk-1.5.5-x86_64.dmg` 里的 app 双击报
+  "RemoteDesk.app is damaged and can't be opened"；`xattr -dr com.apple.quarantine` 无效。
+  aarch64 那个 dmg 正常。
+- **根因**：`build.py` 的 `build_flutter_dmg()` 在 `flutter build macos`（这一步由 Xcode 签名）
+  **之后**才把 `target/release/service` 拷进 `Contents/MacOS/`。bundle 的 CodeResources `rules2`
+  把 `MacOS/` 当作 nested code，其中每个可执行文件都必须自带有效签名，而 `service` 没签名。
+  arm64 runner 上链接器会自动给 Mach-O 加 ad-hoc 签名，x86_64 不会 —— 所以只有 x86_64 的包坏。
+- **修复**：`build.py` 拷贝 `service` 之后补一次 ad-hoc 签名
+  （`codesign --force --deep --sign - --preserve-metadata=entitlements`，保留 Xcode 的 entitlements），
+  并 `codesign --verify --deep` 让坏包在 CI 就失败，不再流到用户手里。
+- **验证**：CI run 51631213302 的 x86_64 dmg，签名自检全绿（封条 4/4 一致、`service` 已签名、
+  39 个 framework/dylib 全部有签名、entitlements 与旧包逐键一致）。
+- **临时办法**（拿不到新包时）：`sudo codesign --force --deep --sign - /Applications/RemoteDesk.app`
+
 ### Phase 2
 
 - [ ] OIDC 账号体系、录制上传、团队管理后台

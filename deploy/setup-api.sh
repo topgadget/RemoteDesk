@@ -25,6 +25,20 @@ if [ -d "$(dirname "$0")/../api-server" ]; then
 fi
 chmod 700 "$APP_DIR/data"
 
+# 下载页访问密码。没有 .env 时生成一个随机密码并打印出来（只打印这一次，
+# 之后用 `cat $APP_DIR/.env` 查看；密码不进版本库）。
+if [ ! -f "$APP_DIR/.env" ]; then
+  DL_PW="$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
+  cat > "$APP_DIR/.env" <<ENVEOF
+# 下载页访问密码（仅内部使用）。会话签名密钥由密码派生，改密码即让旧会话失效。
+DOWNLOAD_PASSWORD=${DL_PW}
+# 会话有效期（秒），默认 12 小时
+DOWNLOAD_SESSION_TTL=43200
+ENVEOF
+  chmod 600 "$APP_DIR/.env"
+  log "已生成下载页访问密码：${DL_PW}"
+fi
+
 # 客户端下载目录（nginx /downloads/ 的 alias 目标；worker 用户需可读，755）
 mkdir -p "$DOWNLOAD_DIR"
 chmod 755 "$DOWNLOAD_DIR"
@@ -47,6 +61,32 @@ server {
     listen [::]:80;
     server_name ${CERT_NAME};
 
+    # 不让搜索引擎收录下载页与下载目录
+    add_header X-Robots-Tag "noindex, nofollow" always;
+
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    # 下载页访问密码的校验后端（internal，外部无法直接请求）
+    location = /_dl_auth {
+        internal;
+        proxy_pass http://127.0.0.1:21114/auth/download-check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie \$http_cookie;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
+    # 没带有效会话时，把下载请求送回登录页
+    location @dl_login {
+        rewrite ^ /auth/download-login break;
+        proxy_pass http://127.0.0.1:21114;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:21114;
         proxy_http_version 1.1;
@@ -61,7 +101,12 @@ server {
 
     # 客户端安装包静态目录（/releases/latest 页面列出的下载链接指向这里）
     location /downloads/ {
+        auth_request /_dl_auth;
+        error_page 401 = @dl_login;
         alias ${DOWNLOAD_DIR}/;
+        # 产物会被就地替换（文件名不变），强制每次回源校验，避免浏览器拿旧包
+        add_header X-Robots-Tag "noindex, nofollow" always;
+        add_header Cache-Control "no-cache" always;
     }
 }
 EOF

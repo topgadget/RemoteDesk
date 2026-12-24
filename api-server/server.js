@@ -426,7 +426,7 @@ async function handle(req, res) {
       sendText(res, 429, downloadLoginHtml('尝试次数过多，请稍后再试。'), 'text/html; charset=utf-8');
       return;
     }
-    if (req.method === 'GET') {
+    if (req.method === 'GET' || req.method === 'HEAD') {
       sendText(res, 200, downloadLoginHtml(), 'text/html; charset=utf-8');
       return;
     }
