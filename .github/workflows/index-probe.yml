@@ -1,0 +1,14 @@
+name: index-probe
+
+on:
+  push:
+    branches:
+      - feature/hdmp-phase1-rebrand
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: pong
+        run: echo "index-probe pong"
