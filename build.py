@@ -846,6 +846,15 @@ def build_flutter_dmg(version, features):
     system2(
         f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
     system2('cp -rf ../target/release/service ./build/macos/Build/Products/Release/RemoteDesk.app/Contents/MacOS/')
+    # `flutter build macos` 签的是 Xcode 的产物，service 是之后才拷进来的，没有签名。
+    # CodeResources 的 rules2 把 Contents/MacOS/ 当作 nested code，要求其中每个可执行
+    # 文件都自带有效签名，否则 macOS 判定整个 bundle 损坏，打开时报
+    # "RemoteDesk.app is damaged and can't be opened"。这里补一次 ad-hoc 签名，
+    # 并保留 Xcode 签好的 entitlements（重签不带 --preserve-metadata 会丢权限）。
+    app = './build/macos/Build/Products/Release/RemoteDesk.app'
+    system2(f'codesign --force --sign - {app}/Contents/MacOS/service')
+    system2(f'codesign --force --deep --sign - --preserve-metadata=entitlements {app}')
+    system2(f'codesign --verify --deep {app}')
     '''
     system2(
         "create-dmg --volname \"RemoteDesk Installer\" --window-pos 200 120 --window-size 800 400 --icon-size 100 --app-drop-link 600 185 --icon RemoteDesk.app 200 190 --hide-extension RemoteDesk.app remotedesk.dmg ./build/macos/Build/Products/Release/RemoteDesk.app")
