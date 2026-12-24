@@ -38,6 +38,59 @@ const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
 const STRATEGY_FILE = path.join(DATA_DIR, 'strategy.json');
 const RECORD_DIR = path.join(DATA_DIR, 'records');
 
+// 下载目录里的文件名对普通用户不直观（.deb / .dmg / .AppImage / .exe 混在一起），
+// 这里按扩展名反查它到底是哪个系统、哪种 CPU、要不要安装。
+const ARTIFACT_TYPES = {
+  '.dmg': {
+    platform: 'macOS',
+    format: '磁盘镜像 (.dmg)',
+    note: '双击挂载后把 RemoteDesk 拖进「应用程序」文件夹。本包未做 Apple 公证，首次打开请右键选择「打开」，或在终端执行 xattr -dr com.apple.quarantine /Applications/RemoteDesk.app',
+  },
+  '.deb': {
+    platform: 'Linux',
+    format: 'Debian/Ubuntu 安装包 (.deb)',
+    note: '安装：sudo dpkg -i &lt;本文件&gt;；若提示缺依赖，先执行 sudo apt -f install',
+  },
+  '.appimage': {
+    platform: 'Linux',
+    format: '免安装绿色版 (.AppImage)',
+    note: '免安装：chmod +x &lt;本文件&gt; 后直接运行。Ubuntu 24.04 可能需要 libfuse2，或用 --appimage-extract-and-run 启动',
+  },
+  '.exe': {
+    platform: 'Windows',
+    format: 'Windows 免安装版 (.exe)',
+    note: '免安装：双击即可运行，不写入注册表，绿色卸载即删文件',
+  },
+};
+
+const PLATFORM_ORDER = ['Windows', 'macOS', 'Linux'];
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function describeArtifact(name) {
+  const ext = (name.match(/\.([A-Za-z0-9]+)$/) || [])[1];
+  const type = ext ? ARTIFACT_TYPES['.' + ext.toLowerCase()] : undefined;
+  if (!type) return null;
+  const isArm = /aarch64|arm64/i.test(name);
+  const isX64 = /x86_64|amd64|x64/i.test(name);
+  let arch = '';
+  if (type.platform === 'macOS') {
+    arch = isArm ? 'Apple Silicon (M 系列)' : isX64 ? 'Intel Mac' : '';
+  } else if (type.platform === 'Linux') {
+    arch = isArm ? 'ARM64 (ARM 主机)' : isX64 ? 'x86_64 (AMD/Intel)' : '';
+  } else if (type.platform === 'Windows') {
+    arch = isArm ? 'Windows ARM64' : 'Windows 10/11 64 位 (x64)';
+  }
+  const version = (name.match(/(\d+\.\d+\.\d+)/) || [])[1] || '';
+  return { platform: type.platform, format: type.format, arch, version, note: type.note };
+}
+
 /* ------------------------------------------------------------------ */
 /* 持久化：设备清单与策略                                              */
 /* ------------------------------------------------------------------ */
@@ -253,27 +306,55 @@ async function handle(req, res) {
     } catch (_) {
       items = [];
     }
-    const rows = items
-      .map(
-        (f) =>
-          `  <li><a href="${DOWNLOAD_URL_BASE}/${encodeURIComponent(f.name)}">${f.name}</a>` +
-          ` (${(f.size / 1048576).toFixed(1)} MiB)` +
-          (f.sha ? `<br><code>sha256: ${f.sha}</code>` : '') +
-          `</li>`
-      )
+    // 按平台分组，组内保持文件名排序；每个文件带上系统/架构/格式标注。
+    const groups = new Map();
+    for (const f of items) {
+      const desc = describeArtifact(f.name);
+      const key = desc ? desc.platform : '其他';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ ...f, desc });
+    }
+    const groupKeys = [...groups.keys()].sort((a, b) => {
+      const ia = PLATFORM_ORDER.indexOf(a);
+      const ib = PLATFORM_ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    const rows = groupKeys
+      .map((key) => {
+        const list = groups
+          .get(key)
+          .map((f) => {
+            const d = f.desc;
+            const tags = [];
+            if (d) {
+              tags.push(d.format);
+              if (d.arch) tags.push(d.arch);
+              if (d.version) tags.push('版本 ' + d.version);
+            }
+            return (
+              `  <li><a href="${DOWNLOAD_URL_BASE}/${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a>` +
+              (tags.length ? ` <span class="tag">${escapeHtml(tags.join(' · '))}</span>` : '') +
+              ` <span class="size">${(f.size / 1048576).toFixed(1)} MiB</span>` +
+              (d ? `<br><span class="note">${d.note}</span>` : '') +
+              (f.sha ? `<br><code>sha256: ${f.sha}</code>` : '') +
+              `</li>`
+            );
+          })
+          .join('\n');
+        return `<h2>${escapeHtml(key)}</h2>\n<ul>\n${list}\n</ul>`;
+      })
       .join('\n');
     const html = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <title>HDMP 客户端下载</title>
-<style>body{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:760px;margin:48px auto;padding:0 20px;line-height:1.7}
-h1{font-size:22px}code{background:#f4f4f5;padding:2px 6px;border-radius:4px}
-li{margin:6px 0}</style></head>
+<style>body{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:820px;margin:48px auto;padding:0 20px;line-height:1.7}
+h1{font-size:22px}h2{font-size:18px;margin:28px 0 6px;padding-bottom:6px;border-bottom:1px solid #e4e4e7}
+code{background:#f4f4f5;padding:2px 6px;border-radius:4px}
+li{margin:10px 0}.tag{color:#4f46e5;font-size:13px}.size{color:#71717a;font-size:13px}.note{color:#52525b;font-size:13px}</style></head>
 <body>
 <h1>HDMP 远控客户端</h1>
-<p>以下为自建部署实际提供的客户端安装包（当前仅 Windows x64；macOS / Linux 等实际构建出来后再上架，不列不存在的文件）：</p>
-<ul>
-${rows || '  <li>（下载目录为空）</li>'}
-</ul>
+<p>以下为自建部署实际提供的客户端安装包（只列出下载目录中真实存在的文件）。每个文件后面的标注说明了它对应的<b>操作系统</b>、<b>CPU 架构</b>和<b>安装方式</b>，请按自己的系统选择：</p>
+${rows || '<p>（下载目录为空）</p>'}
 <p>下载地址前缀：<code>${DOWNLOAD_URL_BASE}/</code></p>
 <p>升级说明：本客户端为自建定制版，<b>请勿升级到官方版本</b>，否则会与本服务器的密钥不匹配。</p>
 </body></html>`;
