@@ -12,3 +12,13 @@ jobs:
     steps:
       - name: pong
         run: echo "index-probe pong"
+      - name: make artifact
+        run: |
+          mkdir -p probe
+          echo "artifact-probe-$(date +%s)" > probe/probe.txt
+          sha256sum probe/probe.txt
+      - name: upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-artifact
+          path: probe/probe.txt
