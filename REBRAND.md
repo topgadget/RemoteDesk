@@ -188,7 +188,8 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 - [ ] 阿里云 DNS：`docs.hdmp.cn` → `101.132.103.209`（A 记录，文档站）
 - [ ] 阿里云安全组放行 21115-21119/tcp、21116/udp
 - [ ] `api.hdmp.cn` 的 TLS 证书（DNS 就绪后跑 `deploy/setup-api.sh`，内含 certbot）
-- [ ] `api.hdmp.cn/releases/latest` 放安装包（页面已就位，下载地址待补）
+- [x] `api.hdmp.cn/releases/latest` 放安装包 — 2026-12-24 已上架 7 个产物（Windows 便携版、
+      macOS dmg ×2、Linux deb ×2、AppImage ×2），页面按平台分组并标注系统/架构/安装方式
 
 ### 发布到 GitHub（AGPL 要求公开源码）
 
