@@ -190,6 +190,9 @@ nginx 以 `api.hdmp.cn` 反代）。端点契约见 `api-server/README.md`——
 - [ ] `api.hdmp.cn` 的 TLS 证书（DNS 就绪后跑 `deploy/setup-api.sh`，内含 certbot）
 - [x] `api.hdmp.cn/releases/latest` 放安装包 — 2026-12-24 已上架 7 个产物（Windows 便携版、
       macOS dmg ×2、Linux deb ×2、AppImage ×2），页面按平台分组并标注系统/架构/安装方式
+- [x] 下载页加访问密码 — 2026-12-25：客户端只供内部使用，`/releases/latest` 与 `/downloads/`
+      改为凭密码访问（密码在服务器 `/opt/hdmp-api/.env`，600 权限，不进仓库）。
+      nginx 用 `auth_request` 校验会话 cookie，**7 个下载 URL 保持不变**。
 
 ### 发布到 GitHub（AGPL 要求公开源码）
 

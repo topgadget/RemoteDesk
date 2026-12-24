@@ -25,6 +25,29 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+// 部署时写在同目录 .env（600 权限）里的私密配置，不进版本库。
+function loadEnvFile() {
+  let raw;
+  try {
+    raw = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
+  } catch (_) {
+    return;
+  }
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    let value = m[2];
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (process.env[m[1]] === undefined) process.env[m[1]] = value;
+  }
+}
+loadEnvFile();
+
 const PORT = parseInt(process.env.PORT || '21114', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -33,6 +56,15 @@ const RELEASE_URL = process.env.RELEASE_URL || 'https://api.hdmp.cn/releases/lat
 const SITE_URL = process.env.SITE_URL || 'https://hdmp.cn';
 const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || '/var/www/hdmp-downloads';
 const DOWNLOAD_URL_BASE = process.env.DOWNLOAD_URL_BASE || 'https://api.hdmp.cn/downloads';
+
+// 下载页访问密码。为空时保持原样（页面和文件全部公开）；设置后：
+// 未带有效会话 cookie 的访问只看到登录页，静态文件由 nginx 的 auth_request
+// 调 /auth/download-check 校验，通过才放行。
+const DOWNLOAD_PASSWORD = process.env.DOWNLOAD_PASSWORD || '';
+const DOWNLOAD_SESSION_TTL = parseInt(process.env.DOWNLOAD_SESSION_TTL || '43200', 10);
+const DL_COOKIE = 'hdmp_dl';
+const DL_LOGIN_MAX_FAILS = 10;
+const DL_LOGIN_LOCK_MS = 15 * 60 * 1000;
 
 const DEVICES_FILE = path.join(DATA_DIR, 'devices.json');
 const STRATEGY_FILE = path.join(DATA_DIR, 'strategy.json');
@@ -188,6 +220,108 @@ function isAdmin(req) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 下载页访问密码                                                      */
+/* ------------------------------------------------------------------ */
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a));
+  const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function dlSessionSecret() {
+  return crypto
+    .createHash('sha256')
+    .update('hdmp-download-session|' + DOWNLOAD_PASSWORD)
+    .digest();
+}
+
+function makeDlSession() {
+  const exp = Math.floor(Date.now() / 1000) + DOWNLOAD_SESSION_TTL;
+  const sig = crypto
+    .createHmac('sha256', dlSessionSecret())
+    .update(String(exp))
+    .digest('base64url');
+  return `${exp}.${sig}`;
+}
+
+function validDlSession(token) {
+  if (!token) return false;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return false;
+  const [exp, sig] = parts;
+  if (!/^\d+$/.test(exp) || Number(exp) * 1000 < Date.now()) return false;
+  const want = crypto
+    .createHmac('sha256', dlSessionSecret())
+    .update(exp)
+    .digest('base64url');
+  return safeEqual(sig, want);
+}
+
+function cookieValue(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    if (key === name) return decodeURIComponent(rest.join('='));
+  }
+  return '';
+}
+
+function downloadAuthorized(req) {
+  if (!DOWNLOAD_PASSWORD) return true;
+  return validDlSession(cookieValue(req, DL_COOKIE));
+}
+
+function clientIp(req) {
+  return String(req.headers['x-real-ip'] || req.socket.remoteAddress || 'unknown');
+}
+
+// 同一 IP 连续失败太多次就临时锁住，避免密码被在线猜解。
+const dlLoginFails = new Map();
+
+function dlLoginLocked(ip) {
+  const rec = dlLoginFails.get(ip);
+  if (!rec) return false;
+  if (Date.now() > rec.until) {
+    dlLoginFails.delete(ip);
+    return false;
+  }
+  return rec.count >= DL_LOGIN_MAX_FAILS;
+}
+
+function recordDlLoginFail(ip) {
+  if (dlLoginFails.size > 10000) {
+    for (const [key, rec] of dlLoginFails) {
+      if (Date.now() > rec.until) dlLoginFails.delete(key);
+    }
+  }
+  const rec = dlLoginFails.get(ip) || { count: 0, until: 0 };
+  rec.count += 1;
+  rec.until = Date.now() + DL_LOGIN_LOCK_MS;
+  dlLoginFails.set(ip, rec);
+}
+
+function downloadLoginHtml(message) {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<title>HDMP 客户端下载 - 访问验证</title>
+<style>body{font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;max-width:420px;margin:88px auto;padding:0 20px;line-height:1.7}
+h1{font-size:20px}input{width:100%;box-sizing:border-box;padding:9px 12px;font-size:15px;border:1px solid #d4d4d8;border-radius:6px}
+button{width:100%;margin-top:12px;padding:10px;font-size:15px;border:0;border-radius:6px;background:#4f46e5;color:#fff;cursor:pointer}
+.err{color:#b91c1c;font-size:14px}.hint{color:#71717a;font-size:13px}</style></head>
+<body>
+<h1>HDMP 远控客户端</h1>
+<p>该下载页仅供内部使用，请输入访问密码。</p>
+${message ? `<p class="err">${escapeHtml(message)}</p>` : ''}
+<form method="post" action="/auth/download-login">
+<input type="password" name="password" placeholder="访问密码" autofocus required>
+<button type="submit">进入下载页</button>
+</form>
+<p class="hint">连续输错 ${DL_LOGIN_MAX_FAILS} 次会临时锁定 ${DL_LOGIN_LOCK_MS / 60000} 分钟。</p>
+</body></html>`;
+}
+
+/* ------------------------------------------------------------------ */
 /* 路由                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -285,8 +419,61 @@ async function handle(req, res) {
     return;
   }
 
+  // ---- 下载页访问密码 ----
+  if (route === '/auth/download-login') {
+    const ip = clientIp(req);
+    if (dlLoginLocked(ip)) {
+      sendText(res, 429, downloadLoginHtml('尝试次数过多，请稍后再试。'), 'text/html; charset=utf-8');
+      return;
+    }
+    if (req.method === 'GET') {
+      sendText(res, 200, downloadLoginHtml(), 'text/html; charset=utf-8');
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendText(res, 405, 'method not allowed');
+      return;
+    }
+    const form = new URLSearchParams(await readBody(req, 64 * 1024));
+    if (!safeEqual(form.get('password') || '', DOWNLOAD_PASSWORD)) {
+      recordDlLoginFail(ip);
+      sendText(res, 401, downloadLoginHtml('密码不正确。'), 'text/html; charset=utf-8');
+      return;
+    }
+    dlLoginFails.delete(ip);
+    res.writeHead(302, {
+      Location: '/releases/latest',
+      'Set-Cookie': `${DL_COOKIE}=${encodeURIComponent(
+        makeDlSession()
+      )}; Path=/; Max-Age=${DOWNLOAD_SESSION_TTL}; HttpOnly; SameSite=Lax; Secure`,
+      'Cache-Control': 'no-store',
+    });
+    res.end();
+    return;
+  }
+
+  // nginx 的 auth_request 后端：2xx 放行，其余拒绝。
+  if (route === '/auth/download-check') {
+    res.writeHead(downloadAuthorized(req) ? 204 : 401, { 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+
+  if (route === '/auth/download-logout' && req.method === 'POST') {
+    res.writeHead(302, {
+      Location: '/auth/download-login',
+      'Set-Cookie': `${DL_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure`,
+    });
+    res.end();
+    return;
+  }
+
   // ---- 更新页（hbbs -u 指向这里）----
   if (route === '/releases/latest' && req.method === 'GET') {
+    if (!downloadAuthorized(req)) {
+      sendText(res, 200, downloadLoginHtml(), 'text/html; charset=utf-8');
+      return;
+    }
     // 只列下载目录里真实存在的文件：列了不存在的东西比不列更糟。
     // sha256 读上传时写的旁文件 <name>.sha256；没有旁文件就只标大小。
     let items = [];

@@ -66,6 +66,24 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" https://api.hdmp.cn/api/devices
 改完直接 `POST /api/strategy`（带管理员令牌）会更新文件并把 `modified_at` 置为当前时间，
 客户端下一次心跳就会收到新策略。**只有 `modified_at` 变化时才会下发**，避免每 3 秒的心跳都带一份大对象。
 
+## 下载页访问密码
+
+客户端安装包只供内部使用，`/releases/latest` 页面和 `/downloads/` 静态目录都要凭密码访问。
+
+- 密码放在服务器上的 `/opt/hdmp-api/.env`（`chmod 600`，**不进版本库**）：
+  ```
+  DOWNLOAD_PASSWORD=<访问密码>
+  DOWNLOAD_SESSION_TTL=43200      # 会话有效期（秒），默认 12 小时
+  ```
+  服务启动时读取同目录 `.env`；改了 `.env` 要 `pm2 restart hdmp-rustdesk-api` 才生效。
+  会话签名密钥由密码派生，**改密码会让已签发的会话全部失效**。
+- `DOWNLOAD_PASSWORD` 为空时保持原样（页面与文件全部公开），便于本地调试。
+- 认证方式：访问 `/releases/latest` → 输入密码 → 下发 `hdmp_dl` 会话 cookie（HttpOnly / Secure / SameSite=Lax）。
+- nginx 侧（`deploy/` 里的站点配置）：`/downloads/` 用 `auth_request` 调
+  `/auth/download-check` 校验 cookie，不通过时 `error_page 401` 转回登录页。
+  这样静态文件仍由 nginx 直接吐，下载和断点续传（Range）不受影响，**下载 URL 不变**。
+- 同一 IP 连续输错 10 次锁 15 分钟。
+
 ## 部署
 
 见 `../deploy/setup-api.sh`。要点：

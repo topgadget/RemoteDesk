@@ -4,6 +4,9 @@
 # 备份内容（均在 101.132.103.209 上）：
 #   /root/.rustdesk/                          hbbs 身份密钥 + 设备库（命脉）
 #   /opt/hdmp-api/data/                      devices.json / strategy.json / records/
+#   /opt/hdmp-api/server.js                  API 服务代码
+#   /opt/hdmp-api/ecosystem.config.js        pm2 进程定义
+#   /opt/hdmp-api/.env                       下载页访问密码（私密文件）
 #   /etc/nginx/sites-available/hdmp*         站点配置（含 certbot 的 443 段）
 #   /etc/nginx/sites-enabled/hdmp*           符号链接（tar 保留链接属性）
 #   /etc/systemd/system/rustdesk-hbbs.service、rustdesk-hbbr.service
@@ -41,6 +44,9 @@ items=()
 add() { for p in "$@"; do [ -e "$p" ] && items+=("${p#/}"); done; }
 add /root/.rustdesk
 add /opt/hdmp-api/data
+add /opt/hdmp-api/server.js
+add /opt/hdmp-api/ecosystem.config.js
+add /opt/hdmp-api/.env
 add /etc/systemd/system/rustdesk-hbbs.service
 add /etc/systemd/system/rustdesk-hbbr.service
 add /root/.pm2/dump.pm2
