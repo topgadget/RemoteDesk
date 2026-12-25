@@ -62,12 +62,16 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 - 校验：下载后比对 sha256（Windows：`Get-FileHash <文件> -Algorithm SHA256`）。
   每个安装包旁边放一个 `<文件名>.sha256` 旁文件，下载页会读它；上传新构建时
   两个文件一起放（只放 exe 不放旁文件，页面就只标大小不标 sha）。
-- 当前构建（线上实际文件，2026-12-25 22:37 核对）：
-  - `RemoteDesk-1.5.5-portable.exe` —— 24353280 字节，
-    sha256 `8e416b5c3d3df5cef2ca1ed690a7aaa9a32fc6d013e1abc29c023f1adcac9030`。
+- 当前构建（线上实际文件，2026-12-25 23:08 核对）：
+  - `RemoteDesk-1.5.5-portable.exe` —— 24364544 字节，
+    sha256 `81f7431f748c3d02454090590199e63d8f389f537af8edbe46d84a3e64a05c13`。
     这一版**带 `install = true` 打包标记**（`libs/portable/generate.py` 写进 `app_metadata.toml`），
     双击即弹安装页装服务，不再依赖文件名。
-    （此前记录的 24467456 字节 / `84954eb0…`、24354816 字节 / `cb83b858…` 都已被本次替换。）
+    这一版还修了**升级换不掉旧文件**的缺陷：解包目录里的 `librustdesk.dll` / `RemoteDesk.exe`
+    被正在运行的旧客户端占着时，打包器此前会静默跳过写失败，客户双击新包仍然跑旧代码；
+    现在写失败会先停掉从解包目录启动的旧客户端再重试，仍失败则弹窗报错，不再启动陈旧载荷。
+    （此前记录的 24353280 字节 / `8e416b5c…`、24467456 字节 / `84954eb0…`、
+    24354816 字节 / `cb83b858…` 都已被本次替换。）
   - `RemoteDesk-1.5.5-x86_64.msi` —— 24826218 字节，
     sha256 `0529d54ebdc123e039452eed094ae638ca2971f36f2324780e22a6429c07df82`。
 - **Windows 包会安装系统服务**：双击 `RemoteDesk-1.5.5-portable.exe` 后点「安装」并确认一次 UAC，

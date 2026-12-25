@@ -329,9 +329,20 @@ server.js 生成，只列真实存在的文件。
 线上已于 2026-12-25 上架本地构建的 `RemoteDesk-1.5.5-x86_64.msi`
 （24826218 字节，sha256 `0529d54ebdc123e039452eed094ae638ca2971f36f2324780e22a6429c07df82`），
 连同新构建的 `RemoteDesk-1.5.5-portable.exe`
-（24353280 字节，sha256 `8e416b5c3d3df5cef2ca1ed690a7aaa9a32fc6d013e1abc29c023f1adcac9030`，
+（24364544 字节，sha256 `81f7431f748c3d02454090590199e63d8f389f537af8edbe46d84a3e64a05c13`，
 **含 `install = true` 标记**）一起覆盖上传，下载 URL 全部不变，现共 8 个产物。
 旧文件备份在服务器 `/var/backups/hdmp/win-bak/`。
+
+### 升级换不掉旧文件（客户侧必现）
+
+打包器解包时写文件失败会**静默忽略**（`libs/portable/src/bin_reader.rs` 的 `fs::write` 错误被丢弃）。
+解包目录 `%LOCALAPPDATA%\remotedesk\` 里的 `librustdesk.dll` 与 `RemoteDesk.exe` 会被正在运行的
+旧客户端占着，写不进去——于是客户双击新包，解包目录里仍是旧文件，跑的还是旧代码，
+上面那些修复（装服务、策略下发）**一个都到不了老客户**。
+
+已修：写失败不再被吞；改为先停掉从该解包目录启动的旧客户端进程再重试，
+仍失败则弹窗报错并中止，不再启动陈旧载荷（`libs/portable/src/main.rs`）。
+实测：旧包解包并运行后，用旧打包器的包覆盖 → dll 保持旧版；用新打包器的包覆盖 → dll 换成新版。
 
 ### 下载页文案
 
