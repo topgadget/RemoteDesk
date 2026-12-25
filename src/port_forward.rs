@@ -630,7 +630,9 @@ async fn run_forward(forward: Framed<TcpStream, BytesCodec>, stream: Stream) -> 
     Ok(())
 }
 
-#[cfg(test)]
+// A controlled-side-only build never acts as the controller, so it refuses the
+// controller login these tests drive.
+#[cfg(all(test, not(feature = "incoming-only")))]
 mod login_tests {
     use super::*;
     use async_trait::async_trait;

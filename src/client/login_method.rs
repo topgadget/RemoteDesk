@@ -111,6 +111,9 @@ mod tests {
         }
     }
 
+    // A controlled-side-only build never acts as the controller, so it refuses the
+    // controller login these tests drive.
+    #[cfg(not(feature = "incoming-only"))]
     #[tokio::test]
     async fn configured_passwords_are_skipped_only_for_the_selected_connection() {
         for conn_type in [
@@ -160,6 +163,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "incoming-only"))]
     #[tokio::test]
     async fn admin_terminal_waits_for_os_credentials_before_requesting_approval() {
         let session = Session::<FlutterHandler>::default();
@@ -226,6 +230,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "incoming-only"))]
     #[tokio::test]
     async fn request_approval_preserves_saved_password() {
         let (mut stream, mut peer) = connection().await;
