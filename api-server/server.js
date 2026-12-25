@@ -125,6 +125,18 @@ function describeArtifact(name) {
     arch = isArm ? 'Windows ARM64' : 'Windows 10/11 64 位 (x64)';
   }
   const version = (name.match(/(\d+\.\d+\.\d+)/) || [])[1] || '';
+  // The controlled-side-only build ships as its own Windows file. The generic .exe
+  // note describes a build that can also control other machines, so it needs its
+  // own label and wording.
+  if (type.platform === 'Windows' && /host-only/i.test(name)) {
+    return {
+      platform: type.platform,
+      format: 'Windows 仅被控端单文件版 (.exe)',
+      arch,
+      version,
+      note: '仅被控端版本：只能被别人远程控制，不能主动控制其他电脑。界面保留本机 ID 与密码，被连上时自动接受。双击即可运行（自解压到本地目录，无需安装向导）；首次运行会弹出安装页，点「安装」并确认一次 UAC，把 RemoteDesk 注册为系统服务（开机自启）——不安装服务就无法在锁屏/登录界面被远控。已装过服务的机器再双击直接进主界面',
+    };
+  }
   return { platform: type.platform, format: type.format, arch, version, note: type.note };
 }
 

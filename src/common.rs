@@ -1259,6 +1259,18 @@ pub fn is_setup(name: &str) -> bool {
     !config::is_disable_installation() && name.to_lowercase().ends_with("install.exe")
 }
 
+// A build for the controlled side only: the client keeps its ID so that other
+// machines can connect to it, and refuses to control any machine itself. The
+// upstream "incoming only" mode already hides the device list and refuses
+// outgoing connections, so the build only has to announce that mode.
+#[inline]
+pub fn is_incoming_only() -> bool {
+    if cfg!(feature = "incoming-only") {
+        return true;
+    }
+    config::is_incoming_only()
+}
+
 pub fn get_custom_rendezvous_server(custom: String) -> String {
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
@@ -3110,6 +3122,20 @@ mod tests {
         self,
         time::{interval, interval_at, sleep, Duration, Instant, Interval},
     };
+
+    #[test]
+    fn incoming_only_runtime_setting_still_applies_without_the_build_feature() {
+        // The build feature forces the mode on; without it the runtime setting is
+        // still honoured, so a stock build keeps behaving as before.
+        let original = config::HARD_SETTINGS.read().unwrap().clone();
+        config::HARD_SETTINGS
+            .write()
+            .unwrap()
+            .insert("conn-type".to_owned(), "incoming".to_owned());
+        let incoming = is_incoming_only();
+        *config::HARD_SETTINGS.write().unwrap() = original;
+        assert!(incoming);
+    }
 
     #[test]
     fn relay_uuid_rejects_control_bytes_but_not_other_id_formats() {

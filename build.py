@@ -158,6 +158,12 @@ def make_parser():
              'for the list rather than repeat it, so the two cannot drift.'
     )
     parser.add_argument(
+        '--incoming-only',
+        action='store_true',
+        help='Build the controlled side only: the client keeps its ID so other machines can '
+             'connect to it, and refuses to control any machine itself.'
+    )
+    parser.add_argument(
         '--skip-cargo',
         action='store_true',
         help='Skip cargo build process, only flutter version + Linux supported currently'
@@ -326,6 +332,10 @@ def get_features(args):
         features.append('flutter')
     if args.unix_file_copy_paste:
         features.append('unix-file-copy-paste')
+    # A build for the controlled side only: the client can be controlled, but it
+    # never controls another machine.
+    if args.incoming_only:
+        features.append('incoming-only')
     # The backend is off at runtime until the user turns on allow-drm-capture, so every Linux
     # Flutter package carries it.
     if (args.flutter and not (windows or osx) and not args.no_drm
