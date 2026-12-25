@@ -89,6 +89,47 @@ fn write_meta(dir: &Path, ts: u64, package_paths: &[String]) {
     let _ = std::fs::write(meta_file, content);
 }
 
+// Extracts the payload into the extraction directory.
+//
+// A file that cannot be written is normally locked by the client that is still
+// running from that directory. The old code ignored the failure, so the update
+// silently left the previous build in place and the customer kept running the
+// old code. The running client is now stopped and the write is retried.
+fn extract_files(reader: &BinaryReader, dir: &Path) -> Result<(), String> {
+    for file in reader.files.iter() {
+        if let Err(error) = file.write_to_file(dir) {
+            retry_after_stopping_client(file, dir, &error)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn retry_after_stopping_client(
+    file: &bin_reader::BinaryData,
+    dir: &Path,
+    error: &str,
+) -> Result<(), String> {
+    eprintln!("{}: stopping the running client and retrying", error);
+    win::stop_client_processes_in(dir);
+    file.write_to_file(dir).map_err(|retry_error| {
+        format!(
+            "failed to extract {}: {}\n\nThe previous error was: {}\n\n\
+             Close the running client and start this program again.",
+            file.path, retry_error, error
+        )
+    })
+}
+
+#[cfg(not(windows))]
+fn retry_after_stopping_client(
+    file: &bin_reader::BinaryData,
+    _dir: &Path,
+    error: &str,
+) -> Result<(), String> {
+    Err(format!("failed to extract {}: {}", file.path, error))
+}
+
 fn previous_package_files(dir: &Path) -> Vec<String> {
     let Ok(content) = std::fs::read_to_string(dir.join(APP_METADATA_CONFIG)) else {
         return Vec::new();
@@ -194,12 +235,21 @@ fn setup(
             *_ui = true;
             ui::setup();
         }
-        std::fs::remove_dir_all(&dir).ok();
+        // The running client keeps its files open, so the wipe fails on the
+        // locked ones. They are rewritten below, so this is not fatal.
+        if let Err(error) = std::fs::remove_dir_all(&dir) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("failed to clear {}: {}", dir.display(), error);
+            }
+        }
     }
     let mut metadata_paths = reader.package_paths.clone();
     metadata_paths.extend(remove_dropped_package_files(&dir, &reader.package_paths));
-    for file in reader.files.iter() {
-        file.write_to_file(&dir);
+    if let Err(error) = extract_files(&reader, &dir) {
+        eprintln!("{}", error);
+        #[cfg(windows)]
+        win::show_error(&error);
+        return None;
     }
     write_meta(&dir, ts, &metadata_paths);
     #[cfg(windows)]
@@ -391,6 +441,121 @@ mod win {
     pub(super) fn is_quick_support_exe(exe: &str) -> bool {
         let exe = exe.to_lowercase();
         exe.contains("-qs-") || exe.contains("-qs.exe") || exe.contains("_qs.exe")
+    }
+
+    // The client keeps its own image and its libraries open while it runs, so the
+    // files in the extraction directory cannot be replaced. Only processes that
+    // were started from this very directory are stopped: a service installed in
+    // its own location keeps running.
+    pub(super) fn stop_client_processes_in(dir: &Path) {
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        };
+
+        let Ok(current) = std::env::current_exe() else {
+            return;
+        };
+        let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+            return;
+        };
+
+        let mut stopped = 0;
+        unsafe {
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snapshot, &mut entry).is_ok() {
+                loop {
+                    let pid = entry.th32ProcessID;
+                    if let Some(path) = process_image_path(pid) {
+                        if path != current && is_inside_dir(&path, dir) && terminate_process(pid) {
+                            stopped += 1;
+                        }
+                    }
+                    if Process32NextW(snapshot, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = windows::Win32::Foundation::CloseHandle(snapshot);
+        }
+        if stopped > 0 {
+            println!("stopped {} process(es) from {}", stopped, dir.display());
+            // Give the operating system a moment to release the handles.
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
+    fn process_image_path(pid: u32) -> Option<std::path::PathBuf> {
+        use windows::{
+            core::PWSTR,
+            Win32::System::Threading::{
+                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+                PROCESS_QUERY_LIMITED_INFORMATION,
+            },
+        };
+
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let mut buffer = [0u16; 260];
+            let mut size = buffer.len() as u32;
+            let result = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_FORMAT(0),
+                PWSTR(buffer.as_mut_ptr()),
+                &mut size,
+            );
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
+            if result.is_err() {
+                return None;
+            }
+            let path = String::from_utf16_lossy(&buffer[..size as usize]);
+            if path.is_empty() {
+                None
+            } else {
+                Some(std::path::PathBuf::from(path))
+            }
+        }
+    }
+
+    fn terminate_process(pid: u32) -> bool {
+        use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+
+        unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+                return false;
+            };
+            let result = TerminateProcess(handle, 1).is_ok();
+            let _ = windows::Win32::Foundation::CloseHandle(handle);
+            result
+        }
+    }
+
+    fn is_inside_dir(path: &std::path::Path, dir: &std::path::Path) -> bool {
+        match (std::fs::canonicalize(path), std::fs::canonicalize(dir)) {
+            (Ok(path), Ok(dir)) => path.starts_with(dir),
+            _ => false,
+        }
+    }
+
+    // The packer runs without a console, so a fatal error has to be shown in a
+    // window of its own.
+    pub(super) fn show_error(message: &str) {
+        use windows::{
+            core::PCWSTR,
+            Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK},
+        };
+
+        let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+        let caption: Vec<u16> = "RemoteDesk".encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = MessageBoxW(
+                None,
+                PCWSTR(text.as_ptr()),
+                PCWSTR(caption.as_ptr()),
+                MB_OK | MB_ICONERROR,
+            );
+        }
     }
 }
 

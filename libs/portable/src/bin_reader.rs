@@ -3,6 +3,7 @@ use std::{
     fs::{self},
     io::{Cursor, Read},
     path::Path,
+    time::Duration,
 };
 
 // The generic payload, shared by every customer and compiled in once per release.
@@ -209,13 +210,20 @@ impl BinaryData {
         buf
     }
 
-    pub fn write_to_file(&self, prefix: &Path) {
+    // The extraction directory is a user-writable place and the files in it are
+    // regularly locked: the client keeps its own image and its libraries open
+    // while it runs. A failed write used to be ignored, so an update silently
+    // left the previous build in place and the customer kept running old code.
+    pub fn write_to_file(&self, prefix: &Path) -> Result<(), String> {
         let p = prefix.join(&self.path);
         if let Some(parent) = p.parent() {
             if !parent.exists() {
-                let _ = fs::create_dir_all(parent);
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!("failed to create {}: {}", parent.display(), e)
+                })?;
             }
         }
+        let data = self.decompress();
         if p.exists() {
             // check md5
             let f = fs::read(p.clone()).unwrap_or_default();
@@ -224,14 +232,33 @@ impl BinaryData {
             if digest == md5_record {
                 // same, skip this file
                 println!("skip {}", &self.path);
-                return;
+                return Ok(());
             } else {
                 println!("writing {}", p.display());
                 println!("{} -> {}", md5_record, digest)
             }
         }
-        let _ = fs::write(p, self.decompress());
+        write_with_retry(&p, &data)
     }
+}
+
+// An antivirus scanner or the running client can hold a file for a moment, so a
+// transient lock should not fail the whole extraction.
+fn write_with_retry(path: &Path, data: &[u8]) -> Result<(), String> {
+    const ATTEMPTS: u32 = 5;
+    let mut last = String::new();
+    for attempt in 1..=ATTEMPTS {
+        match fs::write(path, data) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last = format!("{} (attempt {}/{})", e, attempt, ATTEMPTS);
+                if attempt < ATTEMPTS {
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    Err(format!("failed to write {}: {}", path.display(), last))
 }
 
 impl BinaryReader {
@@ -351,5 +378,31 @@ mod tests {
             1
         );
         assert_eq!(entry(&files, "./librustdesk.dll").unwrap().raw, b"core");
+    }
+
+    #[test]
+    fn a_failed_write_is_reported_instead_of_ignored() {
+        let dir = std::env::temp_dir().join(format!("rustdesk-portable-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // A file where a directory is expected makes the extraction impossible.
+        fs::write(dir.join("blocker"), b"x").unwrap();
+
+        let blocked = BinaryData {
+            md5_code: b"00000000000000000000000000000000",
+            raw: &[],
+            path: "blocker/child.txt".to_owned(),
+        };
+        assert!(blocked.write_to_file(&dir).is_err());
+
+        let written = BinaryData {
+            md5_code: b"00000000000000000000000000000000",
+            raw: &[],
+            path: "sub/ok.txt".to_owned(),
+        };
+        assert!(written.write_to_file(&dir).is_ok());
+        assert!(dir.join("sub").join("ok.txt").exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
