@@ -348,3 +348,53 @@ server.js 生成，只列真实存在的文件。
 
 `.exe` 条目的标题从「Windows 免安装版」改成「Windows 单文件版」——它现在确实会装服务，
 叫「免安装版」会误导客户；说明文字同步写清「首次运行弹安装页、已装服务则直接进主界面」。
+
+## 9. 2026-12-26：Windows「仅被控端」版本
+
+### 需求
+
+要一个只能被别人远程控制、不能主动控制其他电脑的 Windows 客户端；界面保持现在的样子，
+不相关的功能去掉。
+
+### 实现
+
+上游本来就有完整的 incoming-only 模式（协议层拒绝外连 + Flutter UI 自动隐藏设备列表和主控面板），
+所以这个版本只是一个**构建开关**，没有新写的协议代码：
+
+| 改动 | 位置 | 效果 |
+|---|---|---|
+| 新的 cargo 特性 | `Cargo.toml` `incoming-only = []` | 特性打开时 `crate::common::is_incoming_only()` 恒为 true |
+| 新的构建参数 | `build.py` `--incoming-only` | `get_features()` 里追加 `incoming-only`，其余构建流程不变 |
+| 统一的判定入口 | `src/common.rs` `is_incoming_only()` | 特性优先，没有特性时回落到运行时的 `conn-type` 设置（老行为不变） |
+| 调用点切换 | `src/client.rs`、`src/flutter_ffi.rs`、`src/ui.rs` | 4 处从 `config::is_incoming_only()` 改为 `crate::common::is_incoming_only()` |
+
+行为（全部由上游 incoming-only 逻辑提供）：
+
+- 界面保留本机 ID 和密码，隐藏设备列表、主控面板、外连相关设置项；配色、布局、品牌不变；
+- 主动发起连接一律被拒（`src/client.rs`：普通连接直接 `bail!("Incoming only mode")`）；
+  被控端点「切换双方」时仍允许一次经过验证的回连；
+- 仍然会安装系统服务——锁屏/登录界面要能被远控就必须有服务（见第 8 节）。
+
+### 产物
+
+`RemoteDesk-1.5.5-host-only-portable.exe`
+**24363520 字节**，sha256 `a321bdd65895ae12d76d02a2f8102c3a9a9d4389a19a32f714503cf15f393c74`
+
+构建命令（本地 Windows）：
+
+```powershell
+cargo build --locked --features flutter,incoming-only --lib --release
+python build.py --portable --flutter --incoming-only
+```
+
+对比完整版（`RemoteDesk-1.5.5-portable.exe`，24364544 字节）：包内 `librustdesk.dll`
+md5 `2d791a0637bf2797fbebdc138af1a004`（仅被控端版）vs `bd81da463844acc84223c0e8d903d729`
+（完整版），`dylib_virtual_display.dll` 两者一致；两个包都带 `install = true` 标记。
+
+### 分发
+
+下载页第 9 个产物（`api-server/server.js` 的 `describeArtifact()` 对 `host-only` 单独给标题和说明，
+避免被当成「也能控制别人」的包）。既有 8 个下载 URL 不变。
+
+**注意**：仅被控端版和完整版用的是同一个服务名和安装目录（`RemoteDesk` / `C:\Program Files\RemoteDesk`），
+同一个机器上只能装其中一个；换版本就是覆盖安装。

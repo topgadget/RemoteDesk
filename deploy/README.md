@@ -96,6 +96,29 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
   既有 7 个下载 URL 不变，现共 8 个产物。
 
+### 仅被控端版本（`host-only`）
+
+`RemoteDesk-1.5.5-host-only-portable.exe` —— 24363520 字节，
+sha256 `a321bdd65895ae12d76d02a2f8102c3a9a9d4389a19a32f714503cf15f393c74`。
+只能被别人远程控制，不能主动控制别人；界面保留本机 ID 和密码，隐藏设备列表和主控面板。
+
+本地构建：
+
+```powershell
+cargo build --locked --features flutter,incoming-only --lib --release
+python build.py --portable --flutter --incoming-only
+```
+
+`build.py` 最后一步是 `os.rename` 到 `remotedesk-<ver>-install.exe`，**目标已存在会失败**
+（Windows 不覆盖），先把旧的挪走；产物再改名成 `RemoteDesk-1.5.5-host-only-portable.exe` 上传。
+
+上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256` 旁文件），下载页自动多列一条，
+标题是「Windows 仅被控端单文件版 (.exe)」（`api-server/server.js` 的 `describeArtifact()`
+按文件名里的 `host-only` 单独给标题和说明）。现共 9 个产物。
+
+**同一个机器只能装一个版本**：仅被控端版和完整版用同一个服务名和安装目录
+（`RemoteDesk` / `C:\Program Files\RemoteDesk`），换版本就是覆盖安装。
+
 ## 关键运维要点
 
 1. **`/root/.rustdesk/id_ed25519` 必须备份**。这是服务器身份密钥：
