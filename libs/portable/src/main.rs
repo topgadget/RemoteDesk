@@ -18,6 +18,7 @@ const APP_METADATA: &[u8] = &[];
 const APP_METADATA_CONFIG: &str = "meta.toml";
 const META_LINE_PREFIX_TIMESTAMP: &str = "timestamp = ";
 const META_LINE_PREFIX_FILE: &str = "file = ";
+const META_LINE_PREFIX_INSTALL: &str = "install = ";
 const APP_PREFIX: &str = "rustdesk";
 #[cfg(windows)]
 const VERIFIED_UPDATE_FILE_PREFIX: &str = "rustdesk-verified-";
@@ -35,6 +36,19 @@ fn app_dir_name(exe: &str) -> String {
         .map(|stem| stem.trim().to_lowercase())
         .filter(|stem| !stem.is_empty())
         .unwrap_or_else(|| APP_PREFIX.to_owned())
+}
+
+// The published package keeps a customer-facing file name, so the install semantic
+// cannot ride on the executable name: the packer declares it in the metadata.
+fn has_install_marker(app_metadata: &str) -> bool {
+    app_metadata.lines().any(|line| {
+        line.strip_prefix(META_LINE_PREFIX_INSTALL)
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("true"))
+    })
+}
+
+fn is_install_package() -> bool {
+    std::str::from_utf8(APP_METADATA).is_ok_and(has_install_marker)
 }
 
 fn is_timestamp_matches(dir: &Path, ts: &mut u64) -> bool {
@@ -283,7 +297,8 @@ fn main() -> Result<(), String> {
         }
         i += 1;
     }
-    let click_setup = args.is_empty() && arg_exe.to_lowercase().ends_with("install.exe");
+    let click_setup = args.is_empty()
+        && (arg_exe.to_lowercase().ends_with("install.exe") || is_install_package());
     #[cfg(windows)]
     let quick_support = args.is_empty() && win::is_quick_support_exe(&arg_exe);
     #[cfg(not(windows))]
@@ -382,6 +397,12 @@ mod win {
 #[cfg(test)]
 mod meta_tests {
     use super::*;
+
+    #[test]
+    fn install_marker_is_read_from_the_package_metadata() {
+        assert!(has_install_marker("timestamp = 1\ninstall = true\n"));
+        assert!(!has_install_marker("timestamp = 1\n"));
+    }
 
     #[test]
     fn resolve_within_rejects_paths_that_escape() {

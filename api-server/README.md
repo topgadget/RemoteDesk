@@ -25,13 +25,22 @@ RustDesk 客户端除了连 ID 服务器（hbbs）和中继（hbbr），还会�
 
 ```jsonc
 {
-  "modified_at": 1737000000000,   // 策略版本；客户端带旧值上来时才下发 config_options
-  "config_options": {              // 下发给客户端的策略选项
-    "allow-remote-config-change": "Y"
+  "modified_at": 1737000000000,   // 策略版本；客户端带旧值上来时才下发 strategy
+  "strategy": {                   // 客户端只解析这个字段（src/hbbs_http/sync.rs 的 rsp.remove("strategy")）
+    "config_options": {           // 下发给客户端的策略选项
+      "allow-logon-screen-password": "Y"
+    },
+    "extra": {}
   },
+  // 顶层 config_options / extra 是同一份内容的兼容副本，客户端不读
+  "config_options": { "allow-logon-screen-password": "Y" },
   "extra": {}
 }
 ```
+
+`config_options` 里 **builtin 类**的键（`libs/base/src/config/keys.rs` 的 `KEYS_BUILDIN_SETTINGS`，
+例如 `allow-logon-screen-password`）会被客户端额外写进 `config::BUILTIN_SETTINGS`——
+客户端只从那里读 builtin 键，只走 `Config::set_options` 的话策略永远不生效。
 
 **服务端不要下发会改变信任关系的选项。** 客户端侧有一份黑名单
 （`src/hbbs_http/sync.rs:310` `BLOCKED_CONFIG_OPTIONS`），包含

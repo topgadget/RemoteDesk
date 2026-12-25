@@ -531,7 +531,11 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe
+          # generate.py records the executable name without checking it, and the packer
+          # ignores a failed spawn, so a missing payload would ship a package that
+          # extracts and then does nothing.
+          python3 -c "import os, sys; exe = '../../rustdesk/RemoteDesk.exe'; sys.exit(f'payload executable not found: {exe}') if not os.path.isfile(exe) else None"
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/RemoteDesk.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/RemoteDesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe

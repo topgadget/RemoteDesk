@@ -91,7 +91,12 @@ const ARTIFACT_TYPES = {
   '.exe': {
     platform: 'Windows',
     format: 'Windows 免安装版 (.exe)',
-    note: '免安装：双击即可运行，不写入注册表，绿色卸载即删文件',
+    note: '双击即可运行（自解压到本地目录，无需安装向导）；运行后会弹出安装页，确认一次 UAC 后把 RemoteDesk 注册为系统服务（开机自启）——不安装服务就无法在锁屏/登录界面被远控',
+  },
+  '.msi': {
+    platform: 'Windows',
+    format: 'Windows 安装包 (.msi)',
+    note: 'MSI 安装：把 RemoteDesk 装进系统目录并注册为系统服务（开机自启）。必须安装服务才能在锁屏/登录界面被远控——鼠标点击与自动输入密码都依赖服务启动的 winlogon 权限进程',
   },
 };
 
@@ -356,6 +361,9 @@ async function handle(req, res) {
     const rsp = { modified_at: strategy.modified_at };
     if (strategy.modified_at > (Number(body.modified_at) || 0)) {
       // 只在策略有变化时下发，避免每 3 秒一次的心跳都带一份大对象。
+      // 客户端只解析 rsp.strategy（src/hbbs_http/sync.rs 的 rsp.remove("strategy")），
+      // 顶层的 config_options/extra 会被整个丢弃；顶层字段保留只为不破坏既有调用方。
+      rsp.strategy = { config_options: strategy.config_options, extra: strategy.extra };
       rsp.config_options = strategy.config_options;
       rsp.extra = strategy.extra;
     }
@@ -632,7 +640,15 @@ ${rows || '<p>（下载目录为空）</p>'}
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 if (!fs.existsSync(DEVICES_FILE)) writeJson(DEVICES_FILE, {});
-if (!fs.existsSync(STRATEGY_FILE)) writeJson(STRATEGY_FILE, { config_options: {}, extra: {}, modified_at: 0 });
+// 空策略（modified_at = 0）等于什么都不下发：客户端只在 modified_at 变大时才收到策略。
+// 缺文件时直接种一条默认策略，锁屏/登录界面的自动输入密码默认开启。
+if (!fs.existsSync(STRATEGY_FILE)) {
+  writeJson(STRATEGY_FILE, {
+    config_options: { 'allow-logon-screen-password': 'Y' },
+    extra: {},
+    modified_at: Date.now(),
+  });
+}
 
 const server = http.createServer((req, res) => {
   handle(req, res).catch((err) => {

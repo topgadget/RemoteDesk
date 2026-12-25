@@ -16,6 +16,7 @@ typedef char** (*FUNC_RUSTDESK_CORE_MAIN)(int*);
 typedef void (*FUNC_RUSTDESK_FREE_ARGS)( char**, int);
 typedef int (*FUNC_RUSTDESK_GET_APP_NAME)(wchar_t*, int);
 typedef int (*FUNC_RUSTDESK_IS_DISABLE_INSTALLATION)();
+typedef int (*FUNC_RUSTDESK_IS_INSTALLED)();
 /// Note: `--server`, `--service` are already handled in [core_main.rs].
 const std::vector<std::string> parameters_white_list = {"--install", "--cm"};
 
@@ -71,12 +72,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       (FUNC_RUSTDESK_IS_DISABLE_INSTALLATION)GetProcAddress(hInstance, "rustdesk_is_disable_installation");
   bool is_disable_installation =
       rustdesk_is_disable_installation && rustdesk_is_disable_installation() != 0;
+  FUNC_RUSTDESK_IS_INSTALLED rustdesk_is_installed =
+      (FUNC_RUSTDESK_IS_INSTALLED)GetProcAddress(hInstance, "rustdesk_is_installed");
+  bool is_installed = rustdesk_is_installed && rustdesk_is_installed() != 0;
   const auto installParam = std::string("--install");
   // Flutter reads the original process command line, not only rust_args, so
   // remove the `--install` injected by the portable wrapper here as well. This
   // also lets `no-install.exe` continue as a portable app when installation is
   // disabled. See: https://github.com/rustdesk/rustdesk-server-pro/issues/991#issuecomment-4978376890
-  if (is_disable_installation) {
+  // An already installed client must not re-open the install page on every launch
+  // of a package that always injects `--install`.
+  if (is_disable_installation || is_installed) {
     command_line_arguments.erase(
         std::remove(command_line_arguments.begin(),
                     command_line_arguments.end(),

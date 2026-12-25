@@ -160,6 +160,13 @@ pub fn core_main() -> Option<CoreMainAction> {
         args.retain(|arg| arg != "--install");
         flutter_args.retain(|arg| arg != "--install");
     }
+    // The published package always launches the payload with `--install`, so an
+    // already installed client would re-open the install page on every launch.
+    #[cfg(windows)]
+    if crate::platform::is_installed() {
+        args.retain(|arg| arg != "--install");
+        flutter_args.retain(|arg| arg != "--install");
+    }
     if args.len() > 0 {
         if args[0] == "--version" {
             println!("{}", crate::VERSION);

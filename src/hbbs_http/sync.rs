@@ -357,10 +357,33 @@ fn filter_config_options(options: &mut HashMap<String, String>) {
     options.retain(|key, _| !BLOCKED_CONFIG_OPTIONS.contains(&key.as_str()));
 }
 
+// Builtin-class keys are read only through `crate::get_builtin_option`, which reads
+// `config::BUILTIN_SETTINGS`, while the heartbeat writes through `Config::set_options`,
+// so a server-pushed policy would otherwise never reach the client. Only the
+// server-provided map is copied, so a local user option cannot inject builtin policy.
+fn apply_builtin_config_options(config_options: &HashMap<String, String>) {
+    let mut builtin = config::BUILTIN_SETTINGS.write().unwrap();
+    for (key, value) in config_options {
+        // The client looks these keys up by their dashed name.
+        let key = key.replace('_', "-");
+        if !keys::KEYS_BUILDIN_SETTINGS.contains(&key.as_str()) {
+            continue;
+        }
+        if value.is_empty() {
+            builtin.remove(&key);
+        } else {
+            builtin.insert(key, value.clone());
+        }
+    }
+}
+
 async fn handle_config_options(
     mut config_options: HashMap<String, String>,
 ) -> hbb_common::ResultType<()> {
     filter_config_options(&mut config_options);
+    // Before the merged option map: the authentication path below returns early, and
+    // the builtin copy must not see a local user option.
+    apply_builtin_config_options(&config_options);
     let mut options = Config::get_options();
     let default_settings = config::DEFAULT_SETTINGS.read().unwrap().clone();
     config_options
@@ -670,6 +693,39 @@ mod strategy_tests {
             let expected = options.clone();
             filter_config_options(&mut options);
             assert_eq!(options, expected);
+        }
+    }
+
+    #[test]
+    fn builtin_policy_keys_follow_the_server_strategy() {
+        use super::apply_builtin_config_options;
+        use base::config::keys;
+        use hbb_common::config::BUILTIN_SETTINGS;
+
+        let key = keys::OPTION_ALLOW_LOGON_SCREEN_PASSWORD;
+        let previous = BUILTIN_SETTINGS
+            .write()
+            .unwrap()
+            .insert(key.to_owned(), "N".to_owned());
+
+        apply_builtin_config_options(&HashMap::from([
+            (key.to_owned(), "Y".to_owned()),
+            ("enable-clipboard".to_owned(), "N".to_owned()),
+        ]));
+        assert_eq!(crate::get_builtin_option(key), "Y");
+        assert!(!BUILTIN_SETTINGS
+            .read()
+            .unwrap()
+            .contains_key("enable-clipboard"));
+
+        // An empty value turns the policy off again.
+        apply_builtin_config_options(&HashMap::from([(key.to_owned(), String::new())]));
+        assert_eq!(crate::get_builtin_option(key), "");
+
+        let mut builtin = BUILTIN_SETTINGS.write().unwrap();
+        builtin.remove(key);
+        if let Some(value) = previous {
+            builtin.insert(key.to_owned(), value);
         }
     }
 }

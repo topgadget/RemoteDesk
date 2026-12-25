@@ -43,6 +43,27 @@ fi
 mkdir -p "$DOWNLOAD_DIR"
 chmod 755 "$DOWNLOAD_DIR"
 
+# ---------- 1b. 默认策略 ----------
+# 客户端只在 strategy.modified_at 大于它本地记住的值时才收到策略（api-server/server.js 的
+# /api/heartbeat），空策略 + modified_at=0 等于什么都没下发。这里保证至少带上
+# allow-logon-screen-password（锁屏/登录界面自动输入密码），并把 modified_at 推到当前时间，
+# 已上线的客户端下一次心跳就会拿到。
+# 注意：重跑本脚本会把该键重新置为 Y，管理员用 POST /api/strategy 关掉后会被这里覆盖。
+log "写入默认策略 ${APP_DIR}/data/strategy.json"
+node -e '
+const fs = require("fs");
+const file = process.argv[1];
+let s = {};
+try { s = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch (_) {}
+if (!s.config_options || typeof s.config_options !== "object") s.config_options = {};
+if (!s.extra || typeof s.extra !== "object") s.extra = {};
+s.config_options["allow-logon-screen-password"] = "Y";
+s.modified_at = Date.now();
+const tmp = file + ".tmp";
+fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+fs.renameSync(tmp, file);
+' "$APP_DIR/data/strategy.json"
+
 # ---------- 2. PM2 ----------
 if ! command -v pm2 >/dev/null 2>&1; then
   log "未找到 pm2，请先 npm i -g pm2"

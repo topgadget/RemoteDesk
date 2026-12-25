@@ -272,3 +272,56 @@ server.js 生成，只列真实存在的文件。
 改完照常规流程：cargo 增量构建 → grep 新二进制确认官方端点计数仍为 0 → 装服务 +
 `allow-auto-update = 'Y'` 实测一次（nginx 日志 `POST /version/latest` 200、客户端日志是
 解析失败而非崩溃）。
+
+## 8. 2026-12-25：Windows 锁屏/登录界面点不动、自动登录密码不出现
+
+### 现象
+
+客户从下载页拿到 `RemoteDesk-1.5.5-portable.exe`，双击运行后连接正常；但机器按 Win+L 锁屏后，
+远控端**点不进密码框**，自动登录密码也**始终不出现**。客户确认：只双击过这个 exe，
+从没装过 Windows 服务。
+
+### 根因
+
+1. **控制登录界面必须持有 winlogon.exe 的令牌**，而这个进程由**已安装的 Windows 服务**启动：
+   `src/platform/windows.rs` `run_service` → `launch_server` → `launch_privileged_process` →
+   `LaunchProcessWin`（`src/platform/windows.cc`）取 winlogon.exe 的令牌在控制台会话里起进程。
+   普通用户会话里的客户端切不到 Winlogon 桌面（`try_change_desktop` → `selectInputDesktop` 失败，
+   日志 "Failed to switch desktop"）；`src/server/connection.rs::type_auto_login_password` 也会因为
+   `is_logon_screen()` 为 false 直接把密码丢掉。Win+L 时用户会话的客户端还在跑，但停在默认桌面，
+   鼠标和键盘事件都到不了安全桌面。
+2. **"启动即安装服务"的语义只挂在文件名上**：`libs/portable/src/main.rs` 的
+   `arg_exe.ends_with("install.exe")` 与 `src/common.rs::is_setup()`。上游发的包叫
+   `rustdesk-<ver>-install.exe`（外加 MSI）；我们的产物改名成 `RemoteDesk-1.5.5-portable.exe` 之后
+   `click_setup` 恒为 false → 不传 `--install` → 永远不装服务 → 登录界面永远控制不了。
+3. **策略键 `allow-logon-screen-password` 走不到客户端**：它是 builtin 类键
+   （`libs/base/src/config/keys.rs` 的 `KEYS_BUILDIN_SETTINGS`），客户端只通过
+   `crate::get_builtin_option` 从 `config::BUILTIN_SETTINGS` 读，而 `BUILTIN_SETTINGS` 只有客户端侧
+   `custom.txt`（`read_custom_client_advanced_settings`）会写；心跳策略
+   （`src/hbbs_http/sync.rs::handle_config_options`）只写 `Config::set_options`。
+   再加上线上策略是空的（`POST /api/heartbeat` 返回 `{"modified_at":0}`），一条策略都没下发。
+
+### 修复
+
+| 改动 | 位置 | 效果 |
+|---|---|---|
+| 包自述安装语义 | `libs/portable/generate.py` `write_app_metadata()`、`libs/portable/src/main.rs` | 元数据多写一行 `install = true`；打包器读到这行就按 `install.exe` 处理（`click_setup`），**发布的文件名不变** |
+| 已安装时不再弹安装页 | `src/core_main.rs`、`src/flutter.rs`、`flutter/windows/runner/main.cpp` | `crate::platform::is_installed()` 为真时，`args` / `flutter_args` 以及 runner 转发给 Dart 入口的进程命令行里的 `--install` 全部丢弃，双击包直接进主界面 |
+| CI 打包入口名 | `.github/workflows/flutter-build.yml` | `-e ../../rustdesk/RemoteDesk.exe`（原来是 `rustdesk.exe`，包里没有这个文件，spawn 失败又被 `execute()` 吞掉 → 发布的 exe 解压完什么都不做）；并加了"入口文件不存在就让构建失败"的守卫 |
+| builtin 策略下发 | `src/hbbs_http/sync.rs` `handle_config_options` | 服务端下发的 `config_options` 里属于 `KEYS_BUILDIN_SETTINGS` 的键，同步写进 `config::BUILTIN_SETTINGS`（虚线名；空值 = 删除）。只取**服务端**那份 map，本地用户选项注入不进来 |
+| 心跳返回体 | `api-server/server.js` | 策略包在 `rsp.strategy` 里下发——客户端只解析这个字段，顶层 `config_options` / `extra` 一直被丢弃 |
+| 默认策略 | `api-server/server.js`、`deploy/setup-api.sh` | 至少带 `{"allow-logon-screen-password": "Y"}`，并把 `modified_at` 推到当前时间，客户端下一次心跳就拿到 |
+| 下载页 | `api-server/server.js` `ARTIFACT_TYPES` | 新增 `.msi`（Windows 安装包），并把 `.exe` 的说明改成"会注册系统服务、需要一次 UAC" |
+
+### 结论：为什么 Windows 产物必须装服务
+
+**发布的 Windows 产物必须安装服务**：控制登录界面需要 winlogon 令牌进程，而这个进程只能由已安装的
+服务启动。所以包名仍叫 `RemoteDesk-1.5.5-portable.exe`（客户链接不变），但语义上它不再是
+"绿色免安装"——双击后点「安装」、确认一次 UAC 即可；已经装过服务的机器再双击，直接进主界面。
+
+### MSI
+
+`.github/workflows/flutter-build.yml` 的 "Build msi" 步骤本来就产出
+`SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 / aarch64）。下载页按目录里真实存在的文件列出，
+把 MSI 传到 `/var/www/hdmp-downloads/`（连同 `.sha256` 旁文件）之后页面自动多一条，
+**既有 7 个下载 URL 不变**。上传步骤见 `deploy/README.md`。

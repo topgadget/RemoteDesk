@@ -82,6 +82,9 @@ def write_app_metadata(output_folder: str):
     output_path = os.path.join(output_folder, "app_metadata.toml")
     with open(output_path, "w") as f:
         f.write(f"timestamp = {int(datetime.datetime.now().timestamp() * 1000)}\n")
+        # The published package keeps a customer-facing file name, so "launching this
+        # package installs the service" is declared here instead of by the exe name.
+        f.write("install = true\n")
     print(f"App metadata has been written to {output_path}")
 
 def build_portable(output_folder: str, target: str):
