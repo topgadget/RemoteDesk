@@ -325,3 +325,15 @@ server.js 生成，只列真实存在的文件。
 `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 / aarch64）。下载页按目录里真实存在的文件列出，
 把 MSI 传到 `/var/www/hdmp-downloads/`（连同 `.sha256` 旁文件）之后页面自动多一条，
 **既有 7 个下载 URL 不变**。上传步骤见 `deploy/README.md`。
+
+线上已于 2026-12-25 上架本地构建的 `RemoteDesk-1.5.5-x86_64.msi`
+（24826218 字节，sha256 `0529d54ebdc123e039452eed094ae638ca2971f36f2324780e22a6429c07df82`），
+连同新构建的 `RemoteDesk-1.5.5-portable.exe`
+（24353280 字节，sha256 `8e416b5c3d3df5cef2ca1ed690a7aaa9a32fc6d013e1abc29c023f1adcac9030`，
+**含 `install = true` 标记**）一起覆盖上传，下载 URL 全部不变，现共 8 个产物。
+旧文件备份在服务器 `/var/backups/hdmp/win-bak/`。
+
+### 下载页文案
+
+`.exe` 条目的标题从「Windows 免安装版」改成「Windows 单文件版」——它现在确实会装服务，
+叫「免安装版」会误导客户；说明文字同步写清「首次运行弹安装页、已装服务则直接进主界面」。

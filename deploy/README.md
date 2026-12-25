@@ -62,18 +62,35 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 - 校验：下载后比对 sha256（Windows：`Get-FileHash <文件> -Algorithm SHA256`）。
   每个安装包旁边放一个 `<文件名>.sha256` 旁文件，下载页会读它；上传新构建时
   两个文件一起放（只放 exe 不放旁文件，页面就只标大小不标 sha）。
-- 当前构建（线上实际文件，2026-12-25 核对）：`RemoteDesk-1.5.5-portable.exe`，
-  24354816 字节，sha256 `cb83b8588dc3446190b305e447c31e9cc091c1ea08365eadeaee7691f647cd67`。
-  （此前记录的 24467456 字节 / `84954eb0…` 与线上文件对不上，已更正。）
+- 当前构建（线上实际文件，2026-12-25 22:37 核对）：
+  - `RemoteDesk-1.5.5-portable.exe` —— 24353280 字节，
+    sha256 `8e416b5c3d3df5cef2ca1ed690a7aaa9a32fc6d013e1abc29c023f1adcac9030`。
+    这一版**带 `install = true` 打包标记**（`libs/portable/generate.py` 写进 `app_metadata.toml`），
+    双击即弹安装页装服务，不再依赖文件名。
+    （此前记录的 24467456 字节 / `84954eb0…`、24354816 字节 / `cb83b858…` 都已被本次替换。）
+  - `RemoteDesk-1.5.5-x86_64.msi` —— 24826218 字节，
+    sha256 `0529d54ebdc123e039452eed094ae638ca2971f36f2324780e22a6429c07df82`。
 - **Windows 包会安装系统服务**：双击 `RemoteDesk-1.5.5-portable.exe` 后点「安装」并确认一次 UAC，
   RemoteDesk 会被装进系统目录并注册为开机自启的服务。不装服务就远控不了锁屏/登录界面
   （鼠标点击与自动输入密码都依赖服务以 winlogon 权限启动的进程），所以它不再是"绿色免安装"；
   已经装过服务的机器再双击，直接进主界面，不会重复弹安装页。
-- MSI：`.github/workflows/flutter-build.yml` 的 "Build msi" 步骤还会产出
+- MSI：线上架的是本地构建的 `RemoteDesk-1.5.5-x86_64.msi`（装服务）。本地构建步骤：
+  ```powershell
+  cd res\msi
+  python preprocess.py --arp -d ../../flutter/build/windows/x64/runner/Release --app-name RemoteDesk
+  # 必须带 --app-name RemoteDesk：默认 RustDesk 会找不到 RustDesk.exe，直接报错退出
+  & "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe" `
+    "Package\Package.wixproj" -p:BuildProjectReferences=false -p:Configuration=Release -p:Platform=x64 `
+    -p:TargetVersion=Windows10 -v:m -nologo
+  git checkout -- res/msi   # preprocess.py 会就地改写 res/msi/*，构建完还原
+  ```
+  产物在 `res/msi/Package/bin/x64/Release/en-us/Package.msi`，改名成
+  `RemoteDesk-1.5.5-x86_64.msi` 后上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256`
+  旁文件），下载页会自动多列一条（按扩展名 `.msi` 标成「Windows 安装包」，
+  按文件名里的 `x86_64` / `aarch64` 标架构）。
+  CI 的 `.github/workflows/flutter-build.yml` "Build msi" 步骤也会产出
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
-  上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256` 旁文件）后，下载页会自动多列一条
-  （按扩展名 `.msi` 标成「Windows 安装包」，按文件名里的 `x86_64` / `aarch64` 标架构），
-  既有 7 个下载 URL 不变。
+  既有 7 个下载 URL 不变，现共 8 个产物。
 
 ## 关键运维要点
 

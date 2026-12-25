@@ -90,8 +90,8 @@ const ARTIFACT_TYPES = {
   },
   '.exe': {
     platform: 'Windows',
-    format: 'Windows 免安装版 (.exe)',
-    note: '双击即可运行（自解压到本地目录，无需安装向导）；运行后会弹出安装页，确认一次 UAC 后把 RemoteDesk 注册为系统服务（开机自启）——不安装服务就无法在锁屏/登录界面被远控',
+    format: 'Windows 单文件版 (.exe)',
+    note: '双击即可运行（自解压到本地目录，无需安装向导）；首次运行会弹出安装页，点「安装」并确认一次 UAC，把 RemoteDesk 注册为系统服务（开机自启）——不安装服务就无法在锁屏/登录界面被远控。已装过服务的机器再双击直接进主界面',
   },
   '.msi': {
     platform: 'Windows',
