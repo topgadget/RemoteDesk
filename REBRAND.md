@@ -398,3 +398,46 @@ md5 `2d791a0637bf2797fbebdc138af1a004`（仅被控端版）vs `bd81da463844acc84
 
 **注意**：仅被控端版和完整版用的是同一个服务名和安装目录（`RemoteDesk` / `C:\Program Files\RemoteDesk`），
 同一个机器上只能装其中一个；换版本就是覆盖安装。
+
+## 10. 2026-12-26：macOS / Linux 产物重建 + 一次 nginx 事故
+
+### 产物重建
+
+macOS 与 Linux 的 6 个产物按第 8 节的修复全量重建并覆盖上架（文件名与 URL 全部不变，
+旧文件备份在服务器 `/var/backups/hdmp/cross-bak/`）：
+
+| 文件 | 字节 | sha256 |
+|---|---|---|
+| `RemoteDesk-1.5.5-x86_64.dmg` | 38052039 | `1c87996c5b444cd48ce91d803450456070130fb06a7224dbe708a90f40e40bc6` |
+| `RemoteDesk-1.5.5-aarch64.dmg` | 31657223 | `78c09eecbadcd96c1fc6a6a64d930fbd82d411a92d7ae3069aec11ae8747564c` |
+| `remotedesk-1.5.5-x86_64.deb` | 25723824 | `6db48cdf3cd17e84e63832cedc23b9d5b9d5d30d0a2eb4a99679c295c8d8539e` |
+| `remotedesk-1.5.5-aarch64.deb` | 23966396 | `0e61eb3ddce2610087ec89b106407249348fcc45caa5a3eacbd332cce7cded07` |
+| `RemoteDesk-1.5.5-x86_64.AppImage` | 83876344 | `c771b2ddbd999b25efe863ff5ce1eb6e21f08dafc4f3dec58c6906e64aed0ddc` |
+| `RemoteDesk-1.5.5-aarch64.AppImage` | 81054216 | `c83c61f7b015475cb48f1d0c6285a1a1b1140a52f3726d26f99703e33e487014` |
+
+两个 dmg 里 `Contents/MacOS/RemoteDesk` 与 `Contents/MacOS/service` 都带 `LC_CODE_SIGNATURE`，
+`_CodeSignature/CodeResources` 也在（ad-hoc 签名，Apple Silicon 上不会报 "is damaged"）；
+仍未做 Apple 公证，首次打开需右键 →「打开」。
+
+aarch64 dmg 的 CI runner（`macos-26`）当天排队拿不到机器，两轮 job 都被取消；
+最后在临时分支上用 `macos-15` 跑只编 aarch64 的精简 workflow 拿到包（run `51871156340`）。
+临时分支已删，`build-crossplatform.yml` 未改动。
+
+### nginx 事故（下载页挂了 1 小时 58 分）
+
+`apt-daily-upgrade` 在 06:13 重启 nginx，`/etc/nginx/sites-available/hdmp-docs` 里的
+`proxy_pass https://rustdesk.com/docs/` 是**启动时**解析上游域名，那一刻 DNS 解析失败，
+nginx 直接 `[emerg] host not found in upstream` 拒绝启动 —— 下载页和客户端 API
+（心跳/策略下发都走它）一起下线，直到 08:12 才手工拉起。监控 06:17 发了告警邮件但只报不修。
+
+两处修复：
+
+- `deploy/setup-docs.sh` 改成变量形式的 `proxy_pass`（`set $docs_upstream ...;
+  proxy_pass $docs_upstream$uri$is_args$args;` + `resolver 127.0.0.53 ipv6=off`），
+  上游域名改为**按请求解析**，nginx 启动不再依赖它。已实测：把 `rustdesk.com` 指到
+  `0.0.0.0` 后 `systemctl restart nginx` 仍能起来，只有 docs 这个站返回 502。
+- `deploy/monitor-server.sh` 增加 nginx 自愈：nginx 不在 active 但 `nginx -t` 通过时，
+  直接 `systemctl start nginx` 再判定（配置本身坏了不碰，只报 FAIL）。
+
+hbbs / hbbr 全程未受影响（自建服务器进程没重启过），全程也没在服务器上构建 RustDesk。
+
