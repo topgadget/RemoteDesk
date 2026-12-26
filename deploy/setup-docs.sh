@@ -12,7 +12,17 @@ DOCS_DOMAIN="${DOCS_DOMAIN:-docs.hdmp.cn}"
 UPSTREAM="${UPSTREAM:-https://rustdesk.com/docs}"
 # proxy_pass 带 URI 时，nginx 用该 URI 替换 location 前缀：缺尾斜杠会把
 # /en/manual/linux/ 拼成 /docsen/manual/linux/（404）。统一补上，proxy_redirect 也用它。
-UPSTREAM="${UPSTREAM%/}/"
+UPSTREAM_BASE="${UPSTREAM%/}"
+UPSTREAM="${UPSTREAM_BASE}/"
+# 上游域名用变量形式传给 proxy_pass，改成「请求时解析」而不是「启动时解析」。
+# 静态 proxy_pass 在 nginx 启动那一刻就要解析上游域名：那一刻 DNS 抖动
+# （比如 apt 升级在重启 nginx）会让 nginx 直接拒绝启动，连带下载页和客户端 API
+# 一起挂掉（2026-12-26 06:14 就这么挂了 2 小时）。变量形式改成按请求解析，
+# nginx 启动不再依赖上游域名。
+#
+# resolver 指向 systemd-resolved 的 stub（127.0.0.53）；这台机器没有它时，
+# 改成公共 DNS（例如 RESOLVER="223.5.5.5 8.8.8.8"）。
+RESOLVER="${RESOLVER:-127.0.0.53}"
 SITE="/etc/nginx/sites-available/hdmp-docs"
 
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -30,7 +40,9 @@ server {
     # 客户端里的链接形如 /en/manual/linux/#x11-required
     # 上游是 /docs/en/manual/linux/#x11-required
     location / {
-        proxy_pass ${UPSTREAM};
+        resolver ${RESOLVER} valid=300s ipv6=off;
+        set \$docs_upstream ${UPSTREAM_BASE};
+        proxy_pass \$docs_upstream\$uri\$is_args\$args;
         proxy_ssl_server_name on;
         proxy_ssl_name rustdesk.com;
         proxy_http_version 1.1;

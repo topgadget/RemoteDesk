@@ -137,6 +137,20 @@ fi
 nst="$(systemctl show -p ActiveState --value nginx 2>/dev/null || echo missing)"
 nout="$(nginx -t 2>&1)"
 nrc=$?
+if [ "$nst" != "active" ] && [ "$nrc" -eq 0 ]; then
+  # The config is valid but nginx is down: a package upgrade or a transient DNS
+  # failure during a restart left it stopped, and it serves the download page
+  # and the client API. Bring it back and report what happened.
+  log "     nginx is $nst with a valid config; starting it"
+  if systemctl start nginx 2>&1; then
+    sleep 2
+    nst2="$(systemctl show -p ActiveState --value nginx 2>/dev/null || echo missing)"
+    log "     nginx start -> $nst2"
+  else
+    log "     nginx start FAILED"
+  fi
+  nst="$nst2"
+fi
 if [ "$nst" = "active" ] && [ "$nrc" -eq 0 ]; then
   check "nginx" OK "active, nginx -t ok"
 else
