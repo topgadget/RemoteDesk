@@ -96,6 +96,23 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
   既有 7 个下载 URL 不变，现共 8 个产物。
 
+### macOS / Linux 产物（2026-12-26 重建）
+
+CI（`.github/workflows/build-crossplatform.yml`，手动触发）出包，文件名不变直接覆盖
+`/var/www/hdmp-downloads/`，旧文件备份在 `/var/backups/hdmp/cross-bak/`。
+
+| 文件 | 字节 | sha256 |
+|---|---|---|
+| `RemoteDesk-1.5.5-x86_64.dmg` | 38052039 | `1c87996c5b444cd48ce91d803450456070130fb06a7224dbe708a90f40e40bc6` |
+| `remotedesk-1.5.5-x86_64.deb` | 25723824 | `6db48cdf3cd17e84e63832cedc23b9d5b9d5d30d0a2eb4a99679c295c8d8539e` |
+| `remotedesk-1.5.5-aarch64.deb` | 23966396 | `0e61eb3ddce2610087ec89b106407249348fcc45caa5a3eacbd332cce7cded07` |
+| `RemoteDesk-1.5.5-x86_64.AppImage` | 83876344 | `c771b2ddbd999b25efe863ff5ce1eb6e21f08dafc4f3dec58c6906e64aed0ddc` |
+| `RemoteDesk-1.5.5-aarch64.AppImage` | 81054216 | `c83c61f7b015475cb48f1d0c6285a1a1b1140a52f3726d26f99703e33e487014` |
+
+macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 service helper），
+所以 Apple Silicon 客户双击不会遇到 "RemoteDesk.app is damaged"；仍未做 Apple 公证，
+首次打开需右键 →「打开」，或 `xattr -dr com.apple.quarantine /Applications/RemoteDesk.app`。
+
 ### 仅被控端版本（`host-only`）
 
 `RemoteDesk-1.5.5-host-only-portable.exe` —— 24363520 字节，
@@ -161,8 +178,28 @@ cron `/etc/cron.d/hdmp-rustdesk-monitor` 每 5 分钟、偏移 2 分（`2-59/5`�
   或 `[HDMP][告警][警告]`（仅 WARN）；同一故障未恢复期间不重发；恢复后发一封
   `[HDMP][恢复]`（也只一次）。状态存 `/var/lib/hdmp-monitor/state/<检查项>.state`，
   只在迁移时写入。
+- **nginx 自愈**：nginx 不在 active、但 `nginx -t` 通过时，监控直接 `systemctl start nginx`
+  再判定。配置本身坏了就不碰，只报 FAIL（`nginx -t` 不过 → 不会被自动改动）。
 - 演练：`--test` 发一封自检邮件；`--simulate-fail=<检查项>` / `--simulate-warn=<检查项>`
   注入假故障（只改判定，不碰真实服务），检查项名如 `pm2/hdmp-rustdesk-api`、`cert/api.hdmp.cn`。
+
+### nginx 曾经把整个站点带崩（2026-12-26 06:14）
+
+`apt-daily-upgrade` 在 06:13 重启了 nginx，而 `/etc/nginx/sites-available/hdmp-docs` 里
+`proxy_pass https://rustdesk.com/docs/` 是**启动时**解析上游域名——那一刻 DNS 解析失败，
+nginx 直接 `[emerg] host not found in upstream` 拒绝启动，于是下载页和客户端 API
+（心跳/策略下发都走它）一起挂了 **1 小时 58 分钟**，直到 08:12 手工 `systemctl start nginx`。
+监控在 06:17 发了 `[严重]` 告警邮件，但只报不修。
+
+两处已修：
+
+- `deploy/setup-docs.sh` 改成变量形式的 `proxy_pass`（`set $docs_upstream ...;
+  proxy_pass $docs_upstream$uri$is_args$args;` + `resolver 127.0.0.53 ipv6=off`），
+  上游域名改为**按请求解析**，nginx 启动不再依赖它。已实测：把 `rustdesk.com` 指到
+  `0.0.0.0` 后 `systemctl restart nginx` 仍能起来，只有 docs 这个站返回 502。
+- 监控脚本加了 nginx 自愈（见上）。
+
+排查线索：`journalctl -u nginx | tail -30` 里的 `[emerg] host not found in upstream`。
 
 ### 各类故障的第一响应
 
