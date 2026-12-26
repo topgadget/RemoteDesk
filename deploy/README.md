@@ -104,6 +104,7 @@ CI（`.github/workflows/build-crossplatform.yml`，手动触发）出包，文�
 | 文件 | 字节 | sha256 |
 |---|---|---|
 | `RemoteDesk-1.5.5-x86_64.dmg` | 38052039 | `1c87996c5b444cd48ce91d803450456070130fb06a7224dbe708a90f40e40bc6` |
+| `RemoteDesk-1.5.5-aarch64.dmg` | 31657223 | `78c09eecbadcd96c1fc6a6a64d930fbd82d411a92d7ae3069aec11ae8747564c` |
 | `remotedesk-1.5.5-x86_64.deb` | 25723824 | `6db48cdf3cd17e84e63832cedc23b9d5b9d5d30d0a2eb4a99679c295c8d8539e` |
 | `remotedesk-1.5.5-aarch64.deb` | 23966396 | `0e61eb3ddce2610087ec89b106407249348fcc45caa5a3eacbd332cce7cded07` |
 | `RemoteDesk-1.5.5-x86_64.AppImage` | 83876344 | `c771b2ddbd999b25efe863ff5ce1eb6e21f08dafc4f3dec58c6906e64aed0ddc` |
@@ -112,6 +113,18 @@ CI（`.github/workflows/build-crossplatform.yml`，手动触发）出包，文�
 macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 service helper），
 所以 Apple Silicon 客户双击不会遇到 "RemoteDesk.app is damaged"；仍未做 Apple 公证，
 首次打开需右键 →「打开」，或 `xattr -dr com.apple.quarantine /Applications/RemoteDesk.app`。
+两个 dmg 里的 `Contents/MacOS/RemoteDesk` 与 `Contents/MacOS/service` 都带
+`LC_CODE_SIGNATURE`（ad-hoc 签名存在），`_CodeSignature/CodeResources` 也在。
+
+#### aarch64 dmg 的 CI 排队问题（2026-12-26）
+
+`build-crossplatform.yml` 里 aarch64 用 `runs-on: macos-26`，这个 ARM runner 标签
+当天拿不到机器：连续两轮（run `51817719704` attempt 1/2）排队 15 分钟后被 GitHub
+取消，Linux/AppImage/x86_64 都正常。后来用 `macos-15` 在一个临时分支上跑了
+只编 aarch64 的精简 workflow（run `51871156340`，约 33 分钟）才拿到包，
+产物 `remotedesk-macos-aarch64` 就是上面那个 sha256。临时分支已删除，
+`build-crossplatform.yml` 未改动；下次还需要 aarch64 dmg 时，同样办法：
+复制该 workflow 到临时分支、只留 aarch64 一档、把 `os:` 换成有 runner 的标签。
 
 ### 仅被控端版本（`host-only`）
 
