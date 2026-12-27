@@ -18,7 +18,7 @@ AppDir:
     id: cn.hdmp.RemoteDesk
     name: RemoteDesk
     icon: remotedesk
-    version: 1.5.5
+    version: 1.5.6
     exec: usr/share/remotedesk/RemoteDesk
     exec_args: $@
   apt:

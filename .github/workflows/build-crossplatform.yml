@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
 
 env:
-  VERSION: "1.5.5"
+  VERSION: "1.5.6"
   RUST_VERSION: "1.75" # 与上游 CI 同 pin（sciter ABI / lockfile 原因）
   MAC_RUST_VERSION: "1.81" # 上游 macOS 要求 1.81（cidre）
   FLUTTER_VERSION: "3.24.5" # 与 flutter/pubspec.lock 一致（enforce-lockfile）
