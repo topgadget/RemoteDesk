@@ -244,13 +244,20 @@ void runMultiWindow(
     case kAppTypeDesktopRemote:
       // If screen rect is set, the window will be moved to the target screen and then set fullscreen.
       if (argument['screen_rect'] == null) {
-        // display can be used to control the offset of the window.
-        await restoreWindowPosition(
-          WindowType.RemoteDesktop,
-          windowId: kWindowId!,
-          peerId: argument['id'] as String?,
-          display: argument['display'] as int?,
-        );
+        final frame = parseParamFrame(argument);
+        if (frame != null) {
+          // The tab was detached from a window and dropped at a place, the
+          // new window keeps that place.
+          await WindowController.fromWindowId(kWindowId!).setFrame(frame);
+        } else {
+          // display can be used to control the offset of the window.
+          await restoreWindowPosition(
+            WindowType.RemoteDesktop,
+            windowId: kWindowId!,
+            peerId: argument['id'] as String?,
+            display: argument['display'] as int?,
+          );
+        }
       }
       break;
     case kAppTypeDesktopFileTransfer:
@@ -260,14 +267,21 @@ void runMultiWindow(
     case kAppTypeDesktopViewCamera:
       // If screen rect is set, the window will be moved to the target screen and then set fullscreen.
       if (argument['screen_rect'] == null) {
-        // display can be used to control the offset of the window.
-        await restoreWindowPosition(
-          WindowType.ViewCamera,
-          windowId: kWindowId!,
-          peerId: argument['id'] as String?,
-          // FIXME: fix display index.
-          display: argument['display'] as int?,
-        );
+        final frame = parseParamFrame(argument);
+        if (frame != null) {
+          // The tab was detached from a window and dropped at a place, the
+          // new window keeps that place.
+          await WindowController.fromWindowId(kWindowId!).setFrame(frame);
+        } else {
+          // display can be used to control the offset of the window.
+          await restoreWindowPosition(
+            WindowType.ViewCamera,
+            windowId: kWindowId!,
+            peerId: argument['id'] as String?,
+            // FIXME: fix display index.
+            display: argument['display'] as int?,
+          );
+        }
       }
       break;
     case kAppTypeDesktopPortForward:

@@ -17,6 +17,7 @@ import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:flutter_hbb/utils/tab_detach.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
 import 'package:bot_toast/bot_toast.dart';
@@ -49,6 +50,9 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
   String? peerId;
   bool _isScreenRectSet = false;
   int? _display;
+  // The place the tab was dropped at, null when the window was not created by
+  // detaching a tab.
+  Rect? _frame;
 
   var connectionMap = RxList<Widget>.empty(growable: true);
 
@@ -61,6 +65,7 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
     final displays = params['displays'];
     final screenRect = parseParamScreenRect(params);
     _isScreenRectSet = screenRect != null;
+    _frame = parseParamFrame(params);
     _display = display as int?;
     tryMoveToScreenAndSetFullscreen(screenRect);
     if (peerId != null) {
@@ -115,7 +120,9 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
   void initState() {
     super.initState();
 
-    if (!_isScreenRectSet) {
+    // A window that was created by detaching a tab keeps the place the tab
+    // was dropped at, its position must not be restored.
+    if (!_isScreenRectSet && _frame == null) {
       Future.delayed(Duration.zero, () {
         restoreWindowPosition(
           WindowType.ViewCamera,
@@ -140,6 +147,9 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
         selectedBorderColor: MyTheme.accent,
         pageViewBuilder: (pageView) => pageView,
         labelGetter: DesktopTab.tablabelGetter,
+        onDetachTab: (key, place) async {
+          await _detachTabToNewWindow(key, place);
+        },
         tabBuilder: (key, icon, label, themeConf) => Obx(() {
           final connectionType = ConnectionTypeState.find(key);
           if (!connectionType.isValid()) {
@@ -235,6 +245,28 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
               enableResizeEdges: subWindowManagerEnableResizeEdges,
               windowId: stateGlobal.windowId,
             ));
+  }
+
+  /// Moves the tab [key] into a window of its own.
+  ///
+  /// [place] is the place the tab was dropped at, it is null when the tab was
+  /// not dropped at a place.
+  Future<void> _detachTabToNewWindow(String key, TabDropPlace? place) async {
+    final viewCameraPage = tabController.state.value.tabs
+        .firstWhereOrNull((tab) => tab.key == key)?.page as ViewCameraPage?;
+    if (viewCameraPage == null) {
+      return;
+    }
+    final sessionId = viewCameraPage.ffi.sessionId;
+    Rect? frame;
+    if (place != null) {
+      frame = await detachFrameOf(windowId(), place);
+    }
+    await DesktopMultiWindow.invokeMethod(
+        kMainWindowId,
+        kWindowEventMoveTabToNewWindow,
+        '$windowId(),$key,$sessionId,ViewCamera'
+        '${frame != null ? ',${frame.left},${frame.top},${frame.width},${frame.height}' : ''}');
   }
 
   // Note: Some dup code to ../widgets/remote_toolbar

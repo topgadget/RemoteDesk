@@ -66,32 +66,63 @@ class RustDeskMultiWindowManager {
   final List<int> _portForwardWindows = List.empty(growable: true);
   final List<int> _terminalWindows = List.empty(growable: true);
 
-  moveTabToNewWindow(int windowId, String peerId, String sessionId,
-      WindowType windowType) async {
+  /// Move the tab of [peerId] that lives in window [windowId] into a window of
+  /// its own.
+  ///
+  /// [frame] is the initial frame of the new window, in the coordinate space
+  /// used by [WindowController.setFrame]. When it is null the new window keeps
+  /// the default placement.
+  Future<void> moveTabToNewWindow(int windowId, String peerId, String sessionId,
+      WindowType windowType,
+      {Rect? frame}) async {
     var params = {
       'type': windowType.index,
       'id': peerId,
       'tab_window_id': windowId,
       'session_id': sessionId,
     };
+    if (frame != null) {
+      // The new window keeps the place the tab was dropped at.
+      params['frame'] = {
+        'l': frame.left,
+        't': frame.top,
+        'w': frame.width,
+        'h': frame.height,
+      };
+    }
+    // A tab that was dropped at a place needs a window of its own, an inactive
+    // window would be restored at the place it was left at.
+    final forceNewWindow = frame != null;
+    MultiWindowCallResult? result;
     if (windowType == WindowType.RemoteDesktop) {
-      await _newSession(
+      result = await _newSession(
         false,
         WindowType.RemoteDesktop,
         kWindowEventNewRemoteDesktop,
         peerId,
         _remoteDesktopWindows,
         jsonEncode(params),
+        forceNewWindow: forceNewWindow,
       );
     } else if (windowType == WindowType.ViewCamera) {
-      await _newSession(
+      result = await _newSession(
         false,
         WindowType.ViewCamera,
         kWindowEventNewViewCamera,
         peerId,
         _viewCameraWindows,
         jsonEncode(params),
+        forceNewWindow: forceNewWindow,
       );
+    }
+    if (frame != null && result != null && result.windowId != kInvalidWindowId) {
+      // The new window sets the same frame when it is ready, so the order in
+      // which the two of them happen does not matter.
+      try {
+        await WindowController.fromWindowId(result.windowId).setFrame(frame);
+      } catch (e) {
+        debugPrint('Failed to set the frame of the new window: $e');
+      }
     }
   }
 
@@ -187,6 +218,7 @@ class RustDeskMultiWindowManager {
     List<int> windows,
     String msg, {
     Rect? screenRect,
+    bool forceNewWindow = false,
   }) async {
     if (openInTabs) {
       if (windows.isEmpty) {
@@ -197,7 +229,7 @@ class RustDeskMultiWindowManager {
         return call(type, methodName, msg);
       }
     } else {
-      if (_inactiveWindows.isNotEmpty) {
+      if (!forceNewWindow && _inactiveWindows.isNotEmpty) {
         for (final windowId in windows) {
           if (_inactiveWindows.contains(windowId)) {
             if (screenRect == null) {

@@ -3551,6 +3551,28 @@ parseParamScreenRect(Map<String, dynamic> params) {
   return screenRect;
 }
 
+/// The frame a new window has to be placed at, in the coordinate space used
+/// by `WindowController.setFrame`.
+///
+/// It is set when a tab was detached from a window and dropped at a place.
+Rect? parseParamFrame(Map<String, dynamic> params) {
+  final frame = params['frame'];
+  if (frame == null) {
+    return null;
+  }
+  try {
+    return Rect.fromLTWH(
+      (frame['l'] as num).toDouble(),
+      (frame['t'] as num).toDouble(),
+      (frame['w'] as num).toDouble(),
+      (frame['h'] as num).toDouble(),
+    );
+  } catch (e) {
+    debugPrint('Failed to parse the frame $frame: $e');
+    return null;
+  }
+}
+
 get isInputSourceFlutter => stateGlobal.getInputSource() == "Input source 2";
 
 class _CountDownButton extends StatefulWidget {

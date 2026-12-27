@@ -13,8 +13,10 @@ import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/utils/tab_detach.dart';
 import 'package:get/get.dart';
 import 'package:get/get_rx/src/rx_workers/utils/debouncer.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:scroll_pos/scroll_pos.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -25,6 +27,16 @@ const double _kTabBarHeight = kDesktopRemoteTabBarHeight;
 const double _kIconSize = 18;
 const double _kDividerIndent = 10;
 const double _kActionIconSize = 12;
+
+/// How far the cursor has to leave the window before the dragged tab is
+/// detached into a window of its own.
+const double _kDetachMargin = 12.0;
+
+/// How far the tab has to be dragged before it can be detached.
+const double _kDetachMinDragDistance = 30.0;
+
+/// How often the cursor position is polled while a tab is dragged.
+const Duration _kDetachPollInterval = Duration(milliseconds: 40);
 
 class TabInfo {
   final String key; // Notice: cm use client_id.toString() as key
@@ -252,6 +264,8 @@ class DesktopTab extends StatefulWidget {
   final Color? selectedTabBackgroundColor;
   final Color? unSelectedTabBackgroundColor;
   final Color? selectedBorderColor;
+  /// Detaches a tab into a window of its own, see [TabDetachCallback].
+  final TabDetachCallback? onDetachTab;
 
   final DesktopTabController controller;
 
@@ -277,6 +291,7 @@ class DesktopTab extends StatefulWidget {
     this.selectedTabBackgroundColor,
     this.unSelectedTabBackgroundColor,
     this.selectedBorderColor,
+    this.onDetachTab,
   }) : super(key: key);
 
   static RxString tablabelGetter(String peerId) {
@@ -314,6 +329,7 @@ class _DesktopTabState extends State<DesktopTab>
   Color? get unSelectedTabBackgroundColor =>
       widget.unSelectedTabBackgroundColor;
   Color? get selectedBorderColor => widget.selectedBorderColor;
+  TabDetachCallback? get onDetachTab => widget.onDetachTab;
   DesktopTabController get controller => widget.controller;
   RxList<String> get invisibleTabKeys => widget.invisibleTabKeys;
   Debouncer get _scrollDebounce => widget._scrollDebounce;
@@ -691,6 +707,7 @@ class _DesktopTabState extends State<DesktopTab>
                               unSelectedTabBackgroundColor:
                                   unSelectedTabBackgroundColor,
                               selectedBorderColor: selectedBorderColor,
+                              onDetachTab: onDetachTab,
                             ))),
                   ],
                 ))),
@@ -941,6 +958,7 @@ class _ListView extends StatelessWidget {
   final Color? selectedTabBackgroundColor;
   final Color? selectedBorderColor;
   final Color? unSelectedTabBackgroundColor;
+  final TabDetachCallback? onDetachTab;
 
   Rx<DesktopTabState> get state => controller.state;
 
@@ -954,6 +972,7 @@ class _ListView extends StatelessWidget {
     this.selectedTabBackgroundColor,
     this.unSelectedTabBackgroundColor,
     this.selectedBorderColor,
+    this.onDetachTab,
   });
 
   /// Check whether to show ListView
@@ -994,6 +1013,11 @@ class _ListView extends StatelessWidget {
                 final label = labelGetter == null
                     ? Rx<String>(tab.label)
                     : labelGetter!(tab.label);
+                // The last tab of a window has nothing to be detached from.
+                final onDetach =
+                    onDetachTab != null && state.value.tabs.length > 1
+                        ? onDetachTab
+                        : null;
                 final child = VisibilityDetector(
                   key: ValueKey(tab.key),
                   onVisibilityChanged: onVisibilityChanged,
@@ -1025,13 +1049,184 @@ class _ListView extends StatelessWidget {
                         MyTheme.tabbar(context).selectedTabBackgroundColor,
                     unSelectedTabBackgroundColor: unSelectedTabBackgroundColor,
                     selectedBorderColor: selectedBorderColor,
+                    onDetach: onDetach,
                   ),
                 );
-                return GestureDetector(
-                  onPanStart: (e) {},
+                return _DetachableTab(
+                  tabKey: tab.key,
+                  onDetach: onDetach,
                   child: child,
                 );
               }).toList()));
+  }
+}
+
+/// Watches a tab that is being dragged, so that it can be detached into a
+/// window of its own.
+///
+/// A tab that is dragged out of the window stops receiving pointer events as
+/// soon as the cursor leaves the window, so the cursor position is polled to
+/// find out whether the tab was dragged out and where it was dropped.
+class _DetachableTab extends StatefulWidget {
+  final String tabKey;
+  final TabDetachCallback? onDetach;
+  final Widget child;
+
+  const _DetachableTab(
+      {Key? key,
+      required this.tabKey,
+      required this.onDetach,
+      required this.child})
+      : super(key: key);
+
+  @override
+  State<_DetachableTab> createState() => _DetachableTabState();
+}
+
+class _DetachableTabState extends State<_DetachableTab> {
+  final _childKey = GlobalKey();
+  Timer? _timer;
+  // The cursor position when the drag started.
+  Offset? _cursorStart;
+  // The position of the pointer when the drag started, relative to the window.
+  Offset? _pointerStart;
+  // The top left corner of the window on the screen.
+  Offset? _windowOrigin;
+  Size _viewSize = Size.zero;
+  bool _detaching = false;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _onPanDown(DragDownDetails details) {
+    _pointerStart = details.globalPosition;
+    _viewSize = MediaQuery.of(context).size;
+    _readStartCursor();
+  }
+
+  void _onPanStart(DragStartDetails details) {
+    _timer?.cancel();
+    _timer = Timer.periodic(_kDetachPollInterval, (_) => _poll());
+  }
+
+  void _onPanEnd(DragEndDetails details) {
+    _stopPolling();
+  }
+
+  void _onPanCancel() {
+    _stopPolling();
+  }
+
+  void _stopPolling() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// The cursor is at an absolute position, the pointer of the drag is
+  /// relative to the window, so their difference is the position of the window.
+  Future<void> _readStartCursor() async {
+    try {
+      final cursor = await screenRetriever.getCursorScreenPoint();
+      if (!mounted) return;
+      _cursorStart = cursor;
+      final pointer = _pointerStart;
+      if (pointer != null) {
+        _windowOrigin = cursor - pointer;
+      }
+    } catch (e) {
+      debugPrint('Failed to read the cursor position: $e');
+    }
+  }
+
+  Future<void> _poll() async {
+    if (_detaching) {
+      _stopPolling();
+      return;
+    }
+    final cursorStart = _cursorStart;
+    final pointerStart = _pointerStart;
+    final windowOrigin = _windowOrigin;
+    if (cursorStart == null || pointerStart == null || windowOrigin == null) {
+      return;
+    }
+    Offset cursor;
+    try {
+      cursor = await screenRetriever.getCursorScreenPoint();
+    } catch (e) {
+      debugPrint('Failed to read the cursor position: $e');
+      _stopPolling();
+      return;
+    }
+    // A short drag inside the window never detaches the tab.
+    if ((cursor - cursorStart).distance < _kDetachMinDragDistance) {
+      return;
+    }
+    final windowRect = Rect.fromLTWH(windowOrigin.dx, windowOrigin.dy,
+        _viewSize.width, _viewSize.height);
+    if (!isCursorOutsideWindow(cursor, windowRect, margin: -_kDetachMargin)) {
+      return;
+    }
+    _detaching = true;
+    _stopPolling();
+    try {
+      await widget.onDetach!(
+          widget.tabKey, await _dropPlace(cursor, windowOrigin));
+    } catch (e) {
+      _detaching = false;
+      debugPrint('Failed to detach the tab: $e');
+    }
+  }
+
+  /// The place the tab was dropped at.
+  ///
+  /// The new window keeps the place of the tab in the tab bar and follows the
+  /// cursor from there.
+  Future<TabDropPlace> _dropPlace(Offset cursor, Offset windowOrigin) async {
+    final delta = _tabOriginInWindow() + (cursor - (_cursorStart ?? cursor));
+    final display = await displayAt(cursor);
+    if (display == null) {
+      return TabDropPlace(delta: delta);
+    }
+    final area = displayArea(display);
+    // Keep the new window on the display the cursor is on.
+    final origin = windowOrigin + delta;
+    return TabDropPlace(
+      delta: Offset(
+        origin.dx.clamp(area.left, area.right - 1) - windowOrigin.dx,
+        origin.dy.clamp(area.top, area.bottom - 1) - windowOrigin.dy,
+      ),
+      displaySize: area.size,
+      displayScaleFactor: display.scaleFactor?.toDouble(),
+    );
+  }
+
+  /// The top left corner of the tab, relative to the window.
+  Offset _tabOriginInWindow() {
+    final renderBox =
+        _childKey.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null || !renderBox.hasSize) {
+      return Offset.zero;
+    }
+    return renderBox.localToGlobal(Offset.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.onDetach == null) {
+      return widget.child;
+    }
+    return GestureDetector(
+      // The pan is claimed here so that dragging a tab does not move the
+      // window.
+      onPanDown: _onPanDown,
+      onPanStart: _onPanStart,
+      onPanEnd: _onPanEnd,
+      onPanCancel: _onPanCancel,
+      child: KeyedSubtree(key: _childKey, child: widget.child),
+    );
   }
 }
 
@@ -1052,6 +1247,7 @@ class _Tab extends StatefulWidget {
   final Color? selectedTabBackgroundColor;
   final Color? unSelectedTabBackgroundColor;
   final Color? selectedBorderColor;
+  final TabDetachCallback? onDetach;
 
   const _Tab({
     Key? key,
@@ -1071,6 +1267,7 @@ class _Tab extends StatefulWidget {
     this.selectedTabBackgroundColor,
     this.unSelectedTabBackgroundColor,
     this.selectedBorderColor,
+    this.onDetach,
   }) : super(key: key);
 
   @override
@@ -1192,6 +1389,13 @@ class _TabState extends State<_Tab> with RestorationMixin {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             _buildTabContent(),
+                            if (widget.onDetach != null)
+                              Obx((() => _DetachButton(
+                                    visible: hover.value,
+                                    tabSelected: isSelected,
+                                    onDetach: () =>
+                                        widget.onDetach!(widget.tabInfoKey, null),
+                                  ))),
                             Obx((() => _CloseButton(
                                   visible: hover.value && widget.closable,
                                   tabSelected: isSelected,
@@ -1258,6 +1462,47 @@ class _CloseButton extends StatelessWidget {
               }
             }())
         .paddingOnly(left: 10);
+  }
+}
+
+class _DetachButton extends StatelessWidget {
+  final bool visible;
+  final bool tabSelected;
+  final Function onDetach;
+
+  const _DetachButton({
+    Key? key,
+    required this.visible,
+    required this.tabSelected,
+    required this.onDetach,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+            width: _kIconSize,
+            child: () {
+              if (visible) {
+                return Tooltip(
+                  message: translate('Move tab to new window'),
+                  child: InkWell(
+                    hoverColor: MyTheme.tabbar(context).closeHoverColor,
+                    customBorder: const CircleBorder(),
+                    onTap: () => onDetach(),
+                    child: Icon(
+                      Icons.open_in_new,
+                      size: _kIconSize - 2,
+                      color: tabSelected
+                          ? MyTheme.tabbar(context).selectedIconColor
+                          : MyTheme.tabbar(context).unSelectedIconColor,
+                    ),
+                  ),
+                );
+              } else {
+                return Offstage();
+              }
+            }())
+        .paddingOnly(left: 6);
   }
 }
 

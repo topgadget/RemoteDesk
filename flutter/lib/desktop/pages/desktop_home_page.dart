@@ -841,9 +841,21 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         } catch (e) {
           debugPrint("Failed to parse window type '${call.arguments}': $e");
         }
+        // The place the tab was dropped at, it is absent when the tab was not
+        // dropped at a place.
+        Rect? frame;
+        if (args.length >= 8) {
+          final left = double.tryParse(args[4]);
+          final top = double.tryParse(args[5]);
+          final width = double.tryParse(args[6]);
+          final height = double.tryParse(args[7]);
+          if (left != null && top != null && width != null && height != null) {
+            frame = Rect.fromLTWH(left, top, width, height);
+          }
+        }
         if (windowId != null && windowType != null) {
           await rustDeskWinManager.moveTabToNewWindow(
-              windowId, args[1], args[2], windowType);
+              windowId, args[1], args[2], windowType, frame: frame);
         }
       } else if (call.method == kWindowEventOpenMonitorSession) {
         final args = jsonDecode(call.arguments);
