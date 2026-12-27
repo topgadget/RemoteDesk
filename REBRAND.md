@@ -387,7 +387,7 @@ cargo build --locked --features flutter,incoming-only --lib --release
 python build.py --portable --flutter --incoming-only
 ```
 
-对比完整版（`RemoteDesk-1.5.5-portable.exe`，24364544 字节）：包内 `librustdesk.dll`
+对比完整版（`RemoteDesk-1.5.5-portable.exe`，2026-12-27 重建后 24378368 字节）：包内 `librustdesk.dll`
 md5 `2d791a0637bf2797fbebdc138af1a004`（仅被控端版）vs `bd81da463844acc84223c0e8d903d729`
 （完整版），`dylib_virtual_display.dll` 两者一致；两个包都带 `install = true` 标记。
 
@@ -456,9 +456,10 @@ hbbs / hbbr 全程未受影响（自建服务器进程没重启过），全程�
 接管会话、旧窗口关掉旧标签），没有新增协议。本次新增的是「怎么决定新窗口开在哪」。
 
 - `flutter/lib/utils/tab_detach.dart`（新文件）：拖出判定的纯函数与坐标换算。
+  - `shouldDetachTab()`：拖出判定（拖动够远 + 光标越过窗口边界）。
   - `isCursorOutsideWindow()`：判断光标是否已经离开窗口。
   - `detachFrame()`：由当前窗口的 frame + 落点偏移算出新窗口的 frame。
-  - `displayAreaAt()`：找到光标所在显示器的可见区域，用来把新窗口留在那块屏上。
+  - `displayAt()` / `displayArea()`：找到光标所在显示器的可见区域，用来把新窗口留在那块屏上。
 - `flutter/lib/desktop/widgets/tabbar_widget.dart`：标签栏上的拖出手势 + 一个分离按钮。
   - `_DetachableTab` 包住每个标签：按下时记下光标和指针位置，之后每 40ms 轮询
     `screenRetriever.getCursorScreenPoint()`。标签一旦被拖出窗口，窗口就收不到指针事件了，
@@ -496,7 +497,34 @@ hbbs / hbbr 全程未受影响（自建服务器进程没重启过），全程�
 - 新窗口沿用旧窗口的大小，并被限制在落点所在显示器的可见区域内；之后每个窗口可以独立
   缩放 / 最大化，各自按自己的会话分辨率显示。
 - 拖动标签时该窗口标题栏的拖动手势会让位（Chrome 同款行为）；要拖窗口请拖标签栏空白处。
+- 落点算的是窗口**内容区**的左上角。Windows 的窗口没有原生标题栏（标题栏是客户端自己画
+  的，内容区就是整个窗口），所以新窗口正好落在光标处；macOS 有原生标题栏（约 28px），
+  新窗口的标题栏会落在光标上方一点。
 - Windows 上跨不同缩放比例的两块屏拖出时，落点会有几个像素到几十像素的误差
   （`screen_retriever` 用发起拖动的那个窗口的 `devicePixelRatio` 换算光标位置）。
+
+### 产物
+
+功能在 Flutter 层，9 个产物全部要重建才能带上这个功能。Windows 两个产物本地重建，
+macOS / Linux 六个产物由 CI（`.github/workflows/build-crossplatform.yml`，手动触发，
+run `52045970450`）重建；文件名、URL 全部不变，旧件备份在服务器
+`/var/backups/hdmp/win-bak/` 与 `/var/backups/hdmp/cross-bak/`：
+
+| 文件 | 字节 | sha256 |
+|---|---|---|
+| `RemoteDesk-1.5.5-portable.exe` | 24378368 | `3b83bd490aeee2ca4e4194c9e115599dcfe39ca84ddcd90eb8b3e8a03e0a709f` |
+| `RemoteDesk-1.5.5-x86_64.msi` | 24858986 | `2dfd7e8a30af9c36db23fb93f21af4862f449528ed76e6014e0b5883ee156620` |
+| `RemoteDesk-1.5.5-x86_64.dmg` | 38066085 | `d2f61e1acfa7cfa04a63705a4345a50bf29d5ebb978546234f9a626013dfd193` |
+| `RemoteDesk-1.5.5-aarch64.dmg` | 31416529 | `ff295a201f8952726c1de1db7200029a82788dfa05f7194526275f3c9e188bc7b` |
+| `remotedesk-1.5.5-x86_64.deb` | 25751024 | `8d6610091119ad45c7297691264834d80ddbbd06376113a34de05bcb7e435ad0` |
+| `remotedesk-1.5.5-aarch64.deb` | 23987652 | `f28cbcc068502779bd1a0bf1fc61943f565d3465e6b6e4943debd3e457cd9ceb` |
+| `RemoteDesk-1.5.5-x86_64.AppImage` | 89221624 | `32ef1302838dc470cfd17abb4d900a441d8f3b6e87b941de2944310d1419771e` |
+| `RemoteDesk-1.5.5-aarch64.AppImage` | 86014472 | `23adc51e5ef61140ef8095413f50c5eba63e54a7ff52b92539672c1b30c4f575` |
+
+仅被控端版（`RemoteDesk-1.5.5-host-only-portable.exe`）没重建：那个版本只能被远控，
+没有多会话的标签栏，这个功能在它上面根本用不到。
+
+MSI 是本地构建的（步骤见 `deploy/README.md`），包里的 `app.so` 是 13829024 字节的新版
+Flutter bundle。
 
 

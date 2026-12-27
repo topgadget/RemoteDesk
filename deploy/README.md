@@ -62,18 +62,19 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 - 校验：下载后比对 sha256（Windows：`Get-FileHash <文件> -Algorithm SHA256`）。
   每个安装包旁边放一个 `<文件名>.sha256` 旁文件，下载页会读它；上传新构建时
   两个文件一起放（只放 exe 不放旁文件，页面就只标大小不标 sha）。
-- 当前构建（线上实际文件，2026-12-25 23:08 核对）：
-  - `RemoteDesk-1.5.5-portable.exe` —— 24364544 字节，
-    sha256 `81f7431f748c3d02454090590199e63d8f389f537af8edbe46d84a3e64a05c13`。
+- 当前构建（线上实际文件，2026-12-27 10:52 核对）：
+  - `RemoteDesk-1.5.5-portable.exe` —— 24378368 字节，
+    sha256 `3b83bd490aeee2ca4e4194c9e115599dcfe39ca84ddcd90eb8b3e8a03e0a709f`。
     这一版**带 `install = true` 打包标记**（`libs/portable/generate.py` 写进 `app_metadata.toml`），
     双击即弹安装页装服务，不再依赖文件名。
     这一版还修了**升级换不掉旧文件**的缺陷：解包目录里的 `librustdesk.dll` / `RemoteDesk.exe`
     被正在运行的旧客户端占着时，打包器此前会静默跳过写失败，客户双击新包仍然跑旧代码；
     现在写失败会先停掉从解包目录启动的旧客户端再重试，仍失败则弹窗报错，不再启动陈旧载荷。
     （此前记录的 24353280 字节 / `8e416b5c…`、24467456 字节 / `84954eb0…`、
-    24354816 字节 / `cb83b858…` 都已被本次替换。）
-  - `RemoteDesk-1.5.5-x86_64.msi` —— 24826218 字节，
-    sha256 `0529d54ebdc123e039452eed094ae638ca2971f36f2324780e22a6429c07df82`。
+    24354816 字节 / `cb83b858…`、24364544 字节 / `81f7431f…` 都已被本次替换。）
+  - `RemoteDesk-1.5.5-x86_64.msi` —— 24858986 字节，
+    sha256 `2dfd7e8a30af9c36db23fb93f21af4862f449528ed76e6014e0b5883ee156620`
+    （此前 24826218 字节 / `0529d54e…` 已被本次替换）。
 - **Windows 包会安装系统服务**：双击 `RemoteDesk-1.5.5-portable.exe` 后点「安装」并确认一次 UAC，
   RemoteDesk 会被装进系统目录并注册为开机自启的服务。不装服务就远控不了锁屏/登录界面
   （鼠标点击与自动输入密码都依赖服务以 winlogon 权限启动的进程），所以它不再是"绿色免安装"；
@@ -96,19 +97,23 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
   既有 7 个下载 URL 不变，现共 8 个产物。
 
-### macOS / Linux 产物（2026-12-26 重建）
+### macOS / Linux 产物（2026-12-27 重建）
 
-CI（`.github/workflows/build-crossplatform.yml`，手动触发）出包，文件名不变直接覆盖
-`/var/www/hdmp-downloads/`，旧文件备份在 `/var/backups/hdmp/cross-bak/`。
+CI（`.github/workflows/build-crossplatform.yml`，手动触发，run `52045970450`）出包，
+文件名不变直接覆盖 `/var/www/hdmp-downloads/`，旧文件备份在 `/var/backups/hdmp/cross-bak/`。
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `RemoteDesk-1.5.5-x86_64.dmg` | 38052039 | `1c87996c5b444cd48ce91d803450456070130fb06a7224dbe708a90f40e40bc6` |
-| `RemoteDesk-1.5.5-aarch64.dmg` | 31657223 | `78c09eecbadcd96c1fc6a6a64d930fbd82d411a92d7ae3069aec11ae8747564c` |
-| `remotedesk-1.5.5-x86_64.deb` | 25723824 | `6db48cdf3cd17e84e63832cedc23b9d5b9d5d30d0a2eb4a99679c295c8d8539e` |
-| `remotedesk-1.5.5-aarch64.deb` | 23966396 | `0e61eb3ddce2610087ec89b106407249348fcc45caa5a3eacbd332cce7cded07` |
-| `RemoteDesk-1.5.5-x86_64.AppImage` | 83876344 | `c771b2ddbd999b25efe863ff5ce1eb6e21f08dafc4f3dec58c6906e64aed0ddc` |
-| `RemoteDesk-1.5.5-aarch64.AppImage` | 81054216 | `c83c61f7b015475cb48f1d0c6285a1a1b1140a52f3726d26f99703e33e487014` |
+| `RemoteDesk-1.5.5-x86_64.dmg` | 38066085 | `d2f61e1acfa7cfa04a63705a4345a50bf29d5ebb978546234f9a626013dfd193` |
+| `RemoteDesk-1.5.5-aarch64.dmg` | 31416529 | `ff295a201f8952726c1de1db7200029a82788dfa05f7194526275f3c9e188bc7b` |
+| `remotedesk-1.5.5-x86_64.deb` | 25751024 | `8d6610091119ad45c7297691264834d80ddbbd06376113a34de05bcb7e435ad0` |
+| `remotedesk-1.5.5-aarch64.deb` | 23987652 | `f28cbcc068502779bd1a0bf1fc61943f565d3465e6b6e4943debd3e457cd9ceb` |
+| `RemoteDesk-1.5.5-x86_64.AppImage` | 89221624 | `32ef1302838dc470cfd17abb4d900a441d8f3b6e87b941de2944310d1419771e` |
+| `RemoteDesk-1.5.5-aarch64.AppImage` | 86014472 | `23adc51e5ef61140ef8095413f50c5eba63e54a7ff52b92539672c1b30c4f575` |
+
+（2026-12-26 那一版的 38052039 / `1c87996c…`、31657223 / `78c09eec…`、25723824 /
+`6db48cdf…`、23966396 / `0e61eb3d…`、83876344 / `c771b2dd…`、81054216 / `c83c61f7…`
+都已被本次替换。）
 
 macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 service helper），
 所以 Apple Silicon 客户双击不会遇到 "RemoteDesk.app is damaged"；仍未做 Apple 公证，
@@ -121,10 +126,12 @@ macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 servi
 `build-crossplatform.yml` 里 aarch64 用 `runs-on: macos-26`，这个 ARM runner 标签
 当天拿不到机器：连续两轮（run `51817719704` attempt 1/2）排队 15 分钟后被 GitHub
 取消，Linux/AppImage/x86_64 都正常。后来用 `macos-15` 在一个临时分支上跑了
-只编 aarch64 的精简 workflow（run `51871156340`，约 33 分钟）才拿到包，
-产物 `remotedesk-macos-aarch64` 就是上面那个 sha256。临时分支已删除，
-`build-crossplatform.yml` 未改动；下次还需要 aarch64 dmg 时，同样办法：
-复制该 workflow 到临时分支、只留 aarch64 一档、把 `os:` 换成有 runner 的标签。
+只编 aarch64 的精简 workflow（run `51871156340`，约 33 分钟）才拿到包。
+临时分支已删除，`build-crossplatform.yml` 未改动。
+
+2026-12-27 重建（run `52045970450`）时 `macos-26` 又能拿到机器了，aarch64 与 x86_64
+两个 dmg 都由同一个 workflow 直接跑出来（macOS x86_64 那个 job 用了约 3 小时，
+`build.py` 那一步占绝大部分时间），不用再开临时分支。
 
 ### 仅被控端版本（`host-only`）
 
