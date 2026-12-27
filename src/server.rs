@@ -676,6 +676,9 @@ pub async fn start_server(is_server: bool, no_server: bool) {
         base::platform::windows::start_cpu_performance_monitor();
     });
 
+    #[cfg(windows)]
+    crate::platform::clear_stale_stop_service_option();
+
     if is_server {
         #[cfg(windows)]
         if !crate::is_server() {

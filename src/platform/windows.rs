@@ -4383,6 +4383,31 @@ pub fn is_installed_daemon() -> bool {
     }
 }
 
+fn is_service_registered(service_name: &str) -> bool {
+    ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
+        .and_then(|manager| manager.open_service(service_name, ServiceAccess::QUERY_STATUS))
+        .is_ok()
+}
+
+/// `stop-service` means the service was removed on Windows. Uninstalling leaves
+/// the marker in the config, and a later install then keeps the host offline
+/// because it never registers with the rendezvous server. The service is the
+/// authority on its own state, so drop the marker once it is registered again.
+pub fn clear_stale_stop_service_option() {
+    if !should_clear_stop_service(
+        &Config::get_option("stop-service"),
+        is_service_registered(&crate::get_app_name()),
+    ) {
+        return;
+    }
+    log::info!("Cleared the stale stop-service option, the service is registered");
+    Config::set_option("stop-service".into(), "".into());
+}
+
+fn should_clear_stop_service(stop_service: &str, service_registered: bool) -> bool {
+    stop_service == "Y" && service_registered
+}
+
 pub fn is_x64() -> bool {
     const PROCESSOR_ARCHITECTURE_AMD64: u16 = 9;
 
@@ -5107,5 +5132,14 @@ ProcessId=10136
             arg,
         );
         assert_eq!(pids.len(), 0);
+    }
+
+    #[test]
+    fn stop_service_marker_is_cleared_only_when_the_service_exists() {
+        // A leftover marker from an uninstall keeps the host offline, but only
+        // while the service really is gone.
+        assert!(should_clear_stop_service("Y", true));
+        assert!(!should_clear_stop_service("Y", false));
+        assert!(!should_clear_stop_service("", true));
     }
 }
