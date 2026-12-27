@@ -527,4 +527,124 @@ run `52045970450`）重建；文件名、URL 全部不变，旧件备份在服�
 MSI 是本地构建的（步骤见 `deploy/README.md`），包里的 `app.so` 是 13829024 字节的新版
 Flutter bundle。
 
+## 12. 2026-12-27：Windows 重装后一直离线（`stop-service` 残留）+ 版本号升到 1.5.6
+
+### 现象
+
+客户机器上的被控端连不上：对端显示「远程电脑处于离线状态」。
+客户端日志里既没有 `start rendezvous mediator of rs.hdmp.cn`，也没有心跳。
+
+### 根因
+
+`uninstall_service()`（`src/platform/windows.rs`）删掉服务后把 `stop-service = 'Y'`
+写进 `RemoteDesk2.toml`，然后直接 `std::process::exit(0)` —— 这个标记永久留在配置里。
+
+MSI 又把它放大了一次：安装包里的自定义动作 `SetPropertyServiceStop` 会读配置里的
+`stop-service` 并写回 MSI 属性 `STOP_SERVICE`，而 `RustDesk.wxs` 里
+`CreateStartService` 的条件是 `(NOT STOP_SERVICE="'Y'")` —— 于是安装器**干脆不创建服务**
+（`sc qc RemoteDesk` → 1060「指定的服务未安装」）。
+
+两件事叠加：服务不存在，配置里还留着 `stop-service='Y'`。
+客户端看到这个标记就不注册 hbbs、也不发心跳
+（`src/rendezvous_mediator.rs:329`、`src/hbbs_http/sync.rs:119`），
+对端自然只看到「离线」。
+
+本机验证：把配置里的 `stop-service` 清空后重启客户端，日志立刻出现
+`start rendezvous mediator of rs.hdmp.cn`，心跳 200，hbbs 侧 `devices.json` 的
+`last_seen` 跟着刷新。
+
+### 修复
+
+- **MSI**：安装时一律重建服务。`stop-service` 只是运行时标记，卸载会留下残值；
+  服务注册状态也会被 `TryStopDeleteService` 先删后建。两者都不能决定「服务装没装」，
+  所以删掉 `SetPropertyServiceStop`、`SetPropertyIsServiceRunning` 两个自定义动作、
+  `STOP_SERVICE` 属性，以及 `TryDeleteStartupShortcut` 的条件。
+  安装序列里 `TryStopDeleteService`（seq 3487）仍然排在 `CreateStartService`（seq 6593）
+  之前，顺序上还是「先删旧服务、再建新服务」。
+- **客户端**：服务确实已经注册时，清掉残留的 `stop-service` 标记
+  （`src/platform/windows.rs::clear_stale_stop_service_option()`，由
+  `src/server.rs::start_server()` 调用）。服务不在就不动 —— 用户主动删掉服务时，
+  这个标记是有意义的（客户端不该再把自己注册上去）。
+
+### 行为变化（要写进发布说明）
+
+- MSI 安装现在**总会**把 Windows 服务装回来，即使配置里残留 `stop-service='Y'`。
+  「装包 = 装服务」是 HDMP 无人值守场景需要的；客户如果主动卸载过服务，
+  重装一次安装包就等于把服务重新装上。
+- 已经装过服务的老机器，只要换新的客户端即可（客户端会自己清掉残留标记）。
+
+### 版本号
+
+产物文件名带版本号，所以这次把版本从 1.5.5 提到 **1.5.6**
+（`Cargo.toml`、`flutter/pubspec.yaml`（`1.5.6+74`）、`Cargo.lock`、
+两个 CI workflow 的 `VERSION`、两个 AppImage recipe、三个 rpm spec、`res/PKGBUILD`）。
+
+**下载页地址不变**（<https://api.hdmp.cn/releases/latest>），
+但 9 个产物的文件名从 `*-1.5.5-*` 变成 `*-1.5.6-*`，**直链要跟着换**。
+线上 1.5.5 的旧件备份到 `/var/backups/hdmp/win-bak/` 与 `/var/backups/hdmp/cross-bak/`
+之后从下载目录移除，页面仍然列 9 个产物（页面上的「版本 1.5.6」是从文件名里解析的，
+api-server 不用改）。
+
+### 产物
+
+Windows 三个产物本地重建（完整版 / 仅被控端版用 `build.py --portable --flutter`，
+MSI 用本地 WiX，见 `deploy/README.md`），macOS / Linux 六个产物由 CI
+（`.github/workflows/build-crossplatform.yml`，手动触发，run `52128865718`）重建。
+其中 macOS aarch64 那个 job 第一次因为 `macos-26` runner 排不到机器被取消
+（排队 15 分钟后 GitHub 取消，和 2026-12-26 那次一样），
+用 workflow 的「re-run failed jobs」重跑一次就拿到了。
+
+| 文件 | 字节 | sha256 |
+|---|---|---|
+| `RemoteDesk-1.5.6-portable.exe` | 24380416 | `0035b2a342b4bab664bc7f5721fdf2103892190563c83d9c941919edf89cb2db` |
+| `RemoteDesk-1.5.6-x86_64.msi` | 24846125 | `432450a43637db4f574a4c8d7ca27dd171cd12e09da1f128bd5c271dd27bd21c` |
+| `RemoteDesk-1.5.6-host-only-portable.exe` | 24379904 | `47dd6fca3008072e47168a06e62c8dc8eb0a4d4b87c8dfd01649439c6e151f1e` |
+| `RemoteDesk-1.5.6-x86_64.dmg` | 38068335 | `cf3e3c72215aba58306f696414835fa6fe5861b8d7d56fe6dde7134a81d4edfd` |
+| `RemoteDesk-1.5.6-aarch64.dmg` | 31416361 | `45730291864468b76fa8cdc3c56d4aa5179f02db999fd86f185cd0124954cba9` |
+| `remotedesk-1.5.6-x86_64.deb` | 25755592 | `3ea152d289caf90c2cb93dd788793ba502b2cefbeba596e32d54a1d393d3d99b` |
+| `remotedesk-1.5.6-aarch64.deb` | 23985300 | `4a449475f7b41d9873436e65d58551b38a9b4cd7f7482f747c5206af442168c5` |
+| `RemoteDesk-1.5.6-x86_64.AppImage` | 89065976 | `0d00be5863fb8ab1cb56e6e756d53d969333276e9c58b9fdab4a2c86b3861369` |
+| `RemoteDesk-1.5.6-aarch64.AppImage` | 86145544 | `589b00a874d61753b883ec86e223b38844d268fed127f4ac1f396b01bf1441f8` |
+
+这一轮**仅被控端版也重建了**（1.5.5 那轮没重建）：它也是被控端，
+`stop-service` 残留同样会让它离线。
+
+## 13. 2026-12-27：macOS 被控端「连上但没有画面」（等客户确认）
+
+### 现象
+
+Windows 客户端能连上 mac 被控端：TCP 直连打通、peer info 正常、音频/剪贴板正常，
+但 37 秒内一个视频帧都没收到 —— 客户端日志既没有 `Received first video frame`，
+也没有 `new video handler for display #0`。
+
+### 已经排除的
+
+- **不是编码太慢**：mac 侧自动选到 AV1（AOM 软编，3584x2240 = 8MP）。本机用同一个
+  AOM 编码器实测（合成画面，8 线程）：1920x1080 约 48~60 ms/帧、
+  3584x2240 约 56~78 ms/帧，也就是 ~15 fps，不至于「一帧都发不出来」。
+- **不是解码器对不上**：mac 侧发来的 `update supported encoding` 是
+  `{h264:false, h265:false, vp8:true, av1:true}` —— 它已经按「客户端能不能解」筛过一遍，
+  选的就是客户端能解的 AV1；客户端这边的 AV1 解码器是好的
+  （连 Windows 被控端时同样走 AV1，日志有 `create AV1 decoder success`）。
+- **不是连接/协议层**：hbbs 配对、relay、peer info、音频都正常。
+
+### 剩下的可能
+
+1. **macOS 的屏幕录制授权没了**（最可能）：新构建的 app 签名变了，macOS 会把它当成
+   新 app，需要在「系统设置 → 隐私与安全性 → 屏幕录制」里重新授权一次。
+   没有授权时 `CGDisplayStream` 拿不到画面。
+2. Mac 处于锁屏 / 休眠，屏幕没有内容。
+3. mac 上跑的不是新版，或者 app 根本没在跑。
+
+### 需要客户提供
+
+- mac 端日志：`~/Library/Logs/RemoteDesk/RemoteDesk_rCURRENT.log`
+  （重点看 `video_service` 与 `display` 段）。
+- 「系统设置 → 隐私与安全性 → 屏幕录制」里 RemoteDesk 的开关状态。
+
+### 发布说明要写
+
+升级到 1.5.6 的 macOS 用户，请在「系统设置 → 隐私与安全性 → 屏幕录制」和
+「辅助功能」里重新授权 RemoteDesk（新版本签名变化，macOS 会撤销旧授权）。
+
 

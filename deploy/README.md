@@ -55,34 +55,39 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
 ## 客户端下载地址
 
 - 下载页（列真实存在的安装包 + 大小 + sha256）：<https://api.hdmp.cn/releases/latest>
-- 直链：<https://api.hdmp.cn/downloads/RemoteDesk-1.5.5-portable.exe>
+- 直链：<https://api.hdmp.cn/downloads/RemoteDesk-1.5.6-portable.exe>
 - 静态目录在服务器 `/var/www/hdmp-downloads/`，由 `setup-api.sh` 创建，
   nginx 在 hdmp-api 站点里用 `location /downloads/ { alias ...; }` 暴露。
   不用 hdmp.cn 官网（那是另一个 Next.js 站点，/downloads 会 308 到它的 /en/downloads）。
 - 校验：下载后比对 sha256（Windows：`Get-FileHash <文件> -Algorithm SHA256`）。
   每个安装包旁边放一个 `<文件名>.sha256` 旁文件，下载页会读它；上传新构建时
   两个文件一起放（只放 exe 不放旁文件，页面就只标大小不标 sha）。
-- 当前构建（线上实际文件，2026-12-27 10:52 核对）：
-  - `RemoteDesk-1.5.5-portable.exe` —— 24378368 字节，
-    sha256 `3b83bd490aeee2ca4e4194c9e115599dcfe39ca84ddcd90eb8b3e8a03e0a709f`。
+- 当前构建（线上实际文件，2026-12-28 核对）：
+  - `RemoteDesk-1.5.6-portable.exe` —— 24380416 字节，
+    sha256 `0035b2a342b4bab664bc7f5721fdf2103892190563c83d9c941919edf89cb2db`。
     这一版**带 `install = true` 打包标记**（`libs/portable/generate.py` 写进 `app_metadata.toml`），
     双击即弹安装页装服务，不再依赖文件名。
     这一版还修了**升级换不掉旧文件**的缺陷：解包目录里的 `librustdesk.dll` / `RemoteDesk.exe`
     被正在运行的旧客户端占着时，打包器此前会静默跳过写失败，客户双击新包仍然跑旧代码；
     现在写失败会先停掉从解包目录启动的旧客户端再重试，仍失败则弹窗报错，不再启动陈旧载荷。
     （此前记录的 24353280 字节 / `8e416b5c…`、24467456 字节 / `84954eb0…`、
-    24354816 字节 / `cb83b858…`、24364544 字节 / `81f7431f…` 都已被本次替换。）
-  - `RemoteDesk-1.5.5-x86_64.msi` —— 24858986 字节，
-    sha256 `2dfd7e8a30af9c36db23fb93f21af4862f449528ed76e6014e0b5883ee156620`
-    （此前 24826218 字节 / `0529d54e…` 已被本次替换）。
-- **Windows 包会安装系统服务**：双击 `RemoteDesk-1.5.5-portable.exe` 后点「安装」并确认一次 UAC，
+    24354816 字节 / `cb83b858…`、24364544 字节 / `81f7431f…`、24378368 字节 /
+    `3b83bd49…` 都已被本次替换。）
+    **本次还修了「重装后一直离线」**：`stop-service` 残留标记会让客户端既不注册 hbbs
+    也不发心跳，对端只看到「远程电脑处于离线状态」。细节见 `REBRAND.md` §12。
+  - `RemoteDesk-1.5.6-x86_64.msi` —— 24846125 字节，
+    sha256 `432450a43637db4f574a4c8d7ca27dd171cd12e09da1f128bd5c271dd27bd21c`
+    （此前 24826218 字节 / `0529d54e…`、24858986 字节 / `2dfd7e8a…` 都已被本次替换）。
+    **行为变化**：MSI 安装现在一律重建服务（不再因为配置里残留 `stop-service='Y'` 而跳过），
+    见 `REBRAND.md` §12。
+- **Windows 包会安装系统服务**：双击 `RemoteDesk-1.5.6-portable.exe` 后点「安装」并确认一次 UAC，
   RemoteDesk 会被装进系统目录并注册为开机自启的服务。不装服务就远控不了锁屏/登录界面
   （鼠标点击与自动输入密码都依赖服务以 winlogon 权限启动的进程），所以它不再是"绿色免安装"；
   已经装过服务的机器再双击，直接进主界面，不会重复弹安装页。
-- MSI：线上架的是本地构建的 `RemoteDesk-1.5.5-x86_64.msi`（装服务）。本地构建步骤：
+- MSI：线上架的是本地构建的 `RemoteDesk-1.5.6-x86_64.msi`（装服务）。本地构建步骤：
   ```powershell
   cd res\msi
-  python preprocess.py --arp -d ../../flutter/build/windows/x64/runner/Release --app-name RemoteDesk
+  python preprocess.py --arp --app-name RemoteDesk -d ../../flutter/build/windows/x64/runner/Release -v 1.5.6
   # 必须带 --app-name RemoteDesk：默认 RustDesk 会找不到 RustDesk.exe，直接报错退出
   & "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\MSBuild\Current\Bin\MSBuild.exe" `
     "Package\Package.wixproj" -p:BuildProjectReferences=false -p:Configuration=Release -p:Platform=x64 `
@@ -90,30 +95,33 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
   git checkout -- res/msi   # preprocess.py 会就地改写 res/msi/*，构建完还原
   ```
   产物在 `res/msi/Package/bin/x64/Release/en-us/Package.msi`，改名成
-  `RemoteDesk-1.5.5-x86_64.msi` 后上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256`
+  `RemoteDesk-1.5.6-x86_64.msi` 后上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256`
   旁文件），下载页会自动多列一条（按扩展名 `.msi` 标成「Windows 安装包」，
   按文件名里的 `x86_64` / `aarch64` 标架构）。
   CI 的 `.github/workflows/flutter-build.yml` "Build msi" 步骤也会产出
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
-  既有 7 个下载 URL 不变，现共 8 个产物。
+  1.5.6 起文件名带版本号，所以 **9 个产物的直链都换了名字**（下载页地址不变），
+  旧的 1.5.5 文件已备份后从下载目录移除，页面仍然列 9 个产物。
 
-### macOS / Linux 产物（2026-12-27 重建）
+### macOS / Linux 产物（2026-12-28 重建）
 
-CI（`.github/workflows/build-crossplatform.yml`，手动触发，run `52045970450`）出包，
-文件名不变直接覆盖 `/var/www/hdmp-downloads/`，旧文件备份在 `/var/backups/hdmp/cross-bak/`。
+CI（`.github/workflows/build-crossplatform.yml`，手动触发，run `52128865718`）出包，
+1.5.6 起文件名带版本号，所以是**新文件**（不是覆盖同名文件）：
+`/var/www/hdmp-downloads/` 里装上 `*-1.5.6-*`，1.5.5 的旧件备份到
+`/var/backups/hdmp/cross-bak/` 之后从下载目录移除。
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `RemoteDesk-1.5.5-x86_64.dmg` | 38066085 | `d2f61e1acfa7cfa04a63705a4345a50bf29d5ebb978546234f9a626013dfd193` |
-| `RemoteDesk-1.5.5-aarch64.dmg` | 31416529 | `ff295a201f8952726c1de1db7200029a82788dfa05f7194526275f3c9e188bc7b` |
-| `remotedesk-1.5.5-x86_64.deb` | 25751024 | `8d6610091119ad45c7297691264834d80ddbbd06376113a34de05bcb7e435ad0` |
-| `remotedesk-1.5.5-aarch64.deb` | 23987652 | `f28cbcc068502779bd1a0bf1fc61943f565d3465e6b6e4943debd3e457cd9ceb` |
-| `RemoteDesk-1.5.5-x86_64.AppImage` | 89221624 | `32ef1302838dc470cfd17abb4d900a441d8f3b6e87b941de2944310d1419771e` |
-| `RemoteDesk-1.5.5-aarch64.AppImage` | 86014472 | `23adc51e5ef61140ef8095413f50c5eba63e54a7ff52b92539672c1b30c4f575` |
+| `RemoteDesk-1.5.6-x86_64.dmg` | 38068335 | `cf3e3c72215aba58306f696414835fa6fe5861b8d7d56fe6dde7134a81d4edfd` |
+| `RemoteDesk-1.5.6-aarch64.dmg` | 31416361 | `45730291864468b76fa8cdc3c56d4aa5179f02db999fd86f185cd0124954cba9` |
+| `remotedesk-1.5.6-x86_64.deb` | 25755592 | `3ea152d289caf90c2cb93dd788793ba502b2cefbeba596e32d54a1d393d3d99b` |
+| `remotedesk-1.5.6-aarch64.deb` | 23985300 | `4a449475f7b41d9873436e65d58551b38a9b4cd7f7482f747c5206af442168c5` |
+| `RemoteDesk-1.5.6-x86_64.AppImage` | 89065976 | `0d00be5863fb8ab1cb56e6e756d53d969333276e9c58b9fdab4a2c86b3861369` |
+| `RemoteDesk-1.5.6-aarch64.AppImage` | 86145544 | `589b00a874d61753b883ec86e223b38844d268fed127f4ac1f396b01bf1441f8` |
 
-（2026-12-26 那一版的 38052039 / `1c87996c…`、31657223 / `78c09eec…`、25723824 /
-`6db48cdf…`、23966396 / `0e61eb3d…`、83876344 / `c771b2dd…`、81054216 / `c83c61f7…`
-都已被本次替换。）
+（1.5.5 那一版的 38066085 / `d2f61e1a…`、31416529 / `ff295a20…`、25751024 /
+`8d661009…`、23987652 / `f28cbcc0…`、89221624 / `32ef1302…`、86014472 /
+`23adc51e…` 都已被本次替换。）
 
 macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 service helper），
 所以 Apple Silicon 客户双击不会遇到 "RemoteDesk.app is damaged"；仍未做 Apple 公证，
@@ -133,10 +141,16 @@ macOS 的 dmg 由 `build.py` 打包，**带 ad-hoc 签名**（含嵌套的 servi
 两个 dmg 都由同一个 workflow 直接跑出来（macOS x86_64 那个 job 用了约 3 小时，
 `build.py` 那一步占绝大部分时间），不用再开临时分支。
 
+2026-12-28 重建（run `52128865718`）时同一个问题又出现一次：aarch64 那个 job
+（`runs-on: macos-26`）排队 15 分钟后被 GitHub 取消，runner 一直没分到。
+**用 workflow 的「Re-run failed jobs」重跑一次就拿到了**（约 49 分钟），
+不用再开临时分支，也不用改 `build-crossplatform.yml`。
+
 ### 仅被控端版本（`host-only`）
 
-`RemoteDesk-1.5.5-host-only-portable.exe` —— 24363520 字节，
-sha256 `a321bdd65895ae12d76d02a2f8102c3a9a9d4389a19a32f714503cf15f393c74`。
+`RemoteDesk-1.5.6-host-only-portable.exe` —— 24379904 字节，
+sha256 `47dd6fca3008072e47168a06e62c8dc8eb0a4d4b87c8dfd01649439c6e151f1e`
+（1.5.5 那一版 24363520 字节 / `a321bdd6…` 已被本次替换）。
 只能被别人远程控制，不能主动控制别人；界面保留本机 ID 和密码，隐藏设备列表和主控面板。
 
 本地构建：
@@ -147,7 +161,7 @@ python build.py --portable --flutter --incoming-only
 ```
 
 `build.py` 最后一步是 `os.rename` 到 `remotedesk-<ver>-install.exe`，**目标已存在会失败**
-（Windows 不覆盖），先把旧的挪走；产物再改名成 `RemoteDesk-1.5.5-host-only-portable.exe` 上传。
+（Windows 不覆盖），先把旧的挪走；产物再改名成 `RemoteDesk-1.5.6-host-only-portable.exe` 上传。
 
 上传到 `/var/www/hdmp-downloads/`（连同 `<文件名>.sha256` 旁文件），下载页自动多列一条，
 标题是「Windows 仅被控端单文件版 (.exe)」（`api-server/server.js` 的 `describeArtifact()`
@@ -167,6 +181,27 @@ python build.py --portable --flutter --incoming-only
 
 纯客户端功能，不涉及服务端协议，服务器侧无需任何改动；hbbs / hbbr / API 都不受影响。
 实现细节见 `REBRAND.md` 第 11 节。
+
+## 1.5.6 发布说明（2026-12-28）
+
+这一版修的是 **Windows 重装后一直离线**（对端显示「远程电脑处于离线状态」），
+并把产物版本号从 1.5.5 提到 1.5.6：9 个产物的文件名都跟着变了
+（`*-1.5.5-*` → `*-1.5.6-*`），**下载页地址不变**
+（<https://api.hdmp.cn/releases/latest>），直链要换。根因与改动见 `REBRAND.md` §12。
+
+### 给客户的话
+
+- **Windows**：换新的客户端即可。如果之前装过 MSI，或者手工删过服务，
+  建议再装一次 `RemoteDesk-1.5.6-x86_64.msi` —— 新版安装包会无条件把
+  `RemoteDesk` 服务装回来。1.5.5 的安装包会因为配置里残留的 `stop-service='Y'`
+  而**跳过装服务**，服务没起来，客户端就不注册 hbbs 也不发心跳，对端只看到「离线」。
+- **macOS**：升级后请在「系统设置 → 隐私与安全性 → 屏幕录制」和「辅助功能」里
+  **重新授权 RemoteDesk**。新版本签名变了，macOS 会撤销旧授权。
+
+### 还没定位完的
+
+macOS 被控端「连上但没有画面」仍在查（`REBRAND.md` §13）：已排除编码太慢、
+解码器不匹配、连接层三个方向，最可能是 macOS 的屏幕录制授权。
 
 ## 关键运维要点
 
