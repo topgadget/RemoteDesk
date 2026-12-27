@@ -441,3 +441,62 @@ nginx 直接 `[emerg] host not found in upstream` 拒绝启动 —— 下载页�
 
 hbbs / hbbr 全程未受影响（自建服务器进程没重启过），全程也没在服务器上构建 RustDesk。
 
+## 11. 2026-12-27：标签页拖出成独立窗口
+
+### 需求
+
+多个会话同时开在同一个窗口里时，它们共享同一块画布，没法给不同会话不同的分辨率，
+也没法把某个会话单独拖到另一台显示器上。上游只有标签右键菜单里的「Move tab to new window」
+（仅 tabs > 1 时出现），而且新窗口开在保存过的位置，不会跟着鼠标落点走。
+
+### 做法
+
+会话搬运走的是上游已有的路径（`kWindowEventMoveTabToNewWindow` → 主窗口
+`rustDeskWinManager.moveTabToNewWindow()` → 新窗口用 `session_id` + `tab_window_id`
+接管会话、旧窗口关掉旧标签），没有新增协议。本次新增的是「怎么决定新窗口开在哪」。
+
+- `flutter/lib/utils/tab_detach.dart`（新文件）：拖出判定的纯函数与坐标换算。
+  - `isCursorOutsideWindow()`：判断光标是否已经离开窗口。
+  - `detachFrame()`：由当前窗口的 frame + 落点偏移算出新窗口的 frame。
+  - `displayAreaAt()`：找到光标所在显示器的可见区域，用来把新窗口留在那块屏上。
+- `flutter/lib/desktop/widgets/tabbar_widget.dart`：标签栏上的拖出手势 + 一个分离按钮。
+  - `_DetachableTab` 包住每个标签：按下时记下光标和指针位置，之后每 40ms 轮询
+    `screenRetriever.getCursorScreenPoint()`。标签一旦被拖出窗口，窗口就收不到指针事件了，
+    只能靠轮询全局光标判断（Windows 的纯 Dart 做不到 Chrome 那种原生拖出）。
+  - 拖动超过 30px 且光标越过窗口边界 12px 才算拖出，避免误触。
+  - 标签 hover 时出现 `Icons.open_in_new` 分离按钮，作用同上游右键菜单项。
+
+### 坐标换算（读插件源码确认）
+
+| | 光标（`screen_retriever`） | `WindowController.setFrame` |
+|---|---|---|
+| Windows | `GetCursorPos / devicePixelRatio`，虚拟屏左上原点 | `MoveWindow` 物理像素 |
+| macOS | points，`y = visibleHeight - mouseLocation.y` | NSRect，`origin.y = 主屏高 - top - height` |
+| Linux | gdk 逻辑像素 | `gtk_window_move/resize` 逻辑像素 |
+
+光标坐标和 frame 坐标在 macOS 上原点不同，所以**只用差值**（光标位移、标签在窗口内的偏移），
+不做绝对坐标换算；逻辑像素 → frame 单位只在 Windows 上要乘 `devicePixelRatio`。
+
+### 改动清单
+
+- `flutter/lib/utils/tab_detach.dart`（新）
+- `flutter/lib/utils/multi_window_manager.dart`：`moveTabToNewWindow()` 多带一个 `frame`；
+  带上 frame 时强制新建窗口（不复用已隐藏的窗口），并把 frame 放进新窗口的创建参数。
+- `flutter/lib/desktop/widgets/tabbar_widget.dart`：`DesktopTab.onDetachTab`、拖出判定、分离按钮。
+- `flutter/lib/desktop/pages/remote_tab_page.dart`、`view_camera_tab_page.dart`：接上拖出回调。
+- `flutter/lib/desktop/pages/desktop_home_page.dart`：`kWindowEventMoveTabToNewWindow` 解析可选的 frame。
+- `flutter/lib/main.dart`：新窗口如果带 frame 就用它定位，不再恢复保存过的位置。
+- `flutter/lib/common.dart`：`parseParamFrame()`。
+- `flutter/pubspec.yaml` / `pubspec.lock`：`screen_retriever` 改成直接依赖。
+- `flutter/test/tab_detach_test.dart`（新）：坐标换算的单元测试。
+
+### 用法与限制
+
+- 只有远程桌面 / 远程摄像头的窗口、且窗口里不止一个标签时才能拖出。
+- 新窗口沿用旧窗口的大小，并被限制在落点所在显示器的可见区域内；之后每个窗口可以独立
+  缩放 / 最大化，各自按自己的会话分辨率显示。
+- 拖动标签时该窗口标题栏的拖动手势会让位（Chrome 同款行为）；要拖窗口请拖标签栏空白处。
+- Windows 上跨不同缩放比例的两块屏拖出时，落点会有几个像素到几十像素的误差
+  （`screen_retriever` 用发起拖动的那个窗口的 `devicePixelRatio` 换算光标位置）。
+
+
