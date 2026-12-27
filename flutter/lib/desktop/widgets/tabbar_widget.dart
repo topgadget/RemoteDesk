@@ -1161,12 +1161,10 @@ class _DetachableTabState extends State<_DetachableTab> {
       return;
     }
     // A short drag inside the window never detaches the tab.
-    if ((cursor - cursorStart).distance < _kDetachMinDragDistance) {
-      return;
-    }
     final windowRect = Rect.fromLTWH(windowOrigin.dx, windowOrigin.dy,
         _viewSize.width, _viewSize.height);
-    if (!isCursorOutsideWindow(cursor, windowRect, margin: -_kDetachMargin)) {
+    if (!shouldDetachTab(cursor, cursorStart, windowRect,
+        minDistance: _kDetachMinDragDistance, margin: _kDetachMargin)) {
       return;
     }
     _detaching = true;

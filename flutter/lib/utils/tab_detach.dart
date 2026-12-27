@@ -43,6 +43,20 @@ bool isCursorOutsideWindow(Offset cursor, Rect windowRect, {double margin = 0}) 
       cursor.dy > windowRect.bottom - margin;
 }
 
+/// Whether the tab that is being dragged has to be detached into a window of
+/// its own.
+///
+/// The cursor has to move away from the place the drag started at and to
+/// leave [windowRect]. [margin] is the distance the cursor has to keep from
+/// the edge of the window.
+bool shouldDetachTab(Offset cursor, Offset cursorStart, Rect windowRect,
+    {double minDistance = 30, double margin = 12}) {
+  if ((cursor - cursorStart).distance < minDistance) {
+    return false;
+  }
+  return isCursorOutsideWindow(cursor, windowRect, margin: -margin);
+}
+
 /// The factor that converts logical pixels into the coordinate space used by
 /// `WindowController.setFrame`.
 ///

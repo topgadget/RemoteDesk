@@ -83,4 +83,25 @@ void main() {
     expect(distanceToRect(const Offset(500, 1100), display), 400);
     expect(distanceToRect(const Offset(2000, 1100), display), 80 * 80 + 20 * 20);
   });
+
+  test('a tab is detached when the cursor leaves the window', () {
+    const window = Rect.fromLTWH(100, 100, 800, 600);
+    const start = Offset(500, 400);
+    expect(
+        shouldDetachTab(const Offset(500, 400), start, window), isFalse);
+    expect(
+        shouldDetachTab(const Offset(520, 400), start, window), isFalse);
+    expect(shouldDetachTab(const Offset(1000, 400), start, window), isTrue);
+    expect(shouldDetachTab(const Offset(500, 50), start, window), isTrue);
+  });
+
+  test('a tab that was moved a little is not detached', () {
+    const window = Rect.fromLTWH(100, 100, 800, 600);
+    const start = Offset(500, 400);
+    // The cursor is outside the window but the drag is too short.
+    expect(
+        shouldDetachTab(const Offset(890, 400), start, window), isFalse);
+    expect(
+        shouldDetachTab(const Offset(920, 400), start, window), isTrue);
+  });
 }
