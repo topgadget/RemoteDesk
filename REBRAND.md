@@ -650,70 +650,74 @@ Windows 客户端能连上 mac 被控端：TCP 直连打通、peer info 正常�
 上层用 `.with_context(|| "Failed to create capturer")` 包了一层，而
 `src/server/service.rs:308` 用 `{}` 打印，**CGError 的具体码被丢掉了**。
 
-### 剩下的两个可能
+### 1.5.7 的日志给出了最终答案（2026-12-28 晚）
 
-1. **macOS 的屏幕录制授权没落到真正在采集的那个进程上**。客户机是 **macOS 15.8**
-   （不是 26），所以 macOS 26 才开始查「responsible process」的规则不适用；
-   但我们的 dmg 是 **ad-hoc 签名**（没有开发者签名），TCC 的授权记录是按
-   二进制的 code signature 记的，换一次签名就失效 —— 每次出包都要重新授权。
-2. **请求的采集尺寸被系统拒绝**。RustDesk 在 macOS 上按「显示器的逻辑分辨率 × scale」
-   采集（`libs/scrap/src/quartz/display.rs::Display::width()`），这台机器是
-   16" 2019 MacBook Pro（原生 3072x1920，默认 HiDPI 1792x1120），所以请求的是
-   3584x2240。如果这个尺寸超过系统允许的上限，`CGDisplayStreamCreate` 会直接返回空。
+客户装上带诊断的 1.5.7 之后，日志里同时出现了三行：
 
-### 2026-12-28 加的诊断（1.5.7）
+```
+ERROR [libs/scrap/src/quartz/capturer.rs:73] CGDisplayStreamCreateWithDispatchQueue returned null for display 69734662 at 3584x2240
+WARN  [libs/scrap/src/common/quartz.rs:44] Capture at 3584x2240 failed, retry at 1792x1120
+ERROR [libs/scrap/src/quartz/capturer.rs:73] CGDisplayStreamCreateWithDispatchQueue returned null for display 69734662 at 1792x1120
+ERROR [src/server/service.rs:308] Error of monitor0 service: Failed to create capturer: the screen recording permission is not granted
+```
 
-`CGDisplayStreamCreate` 失败时**不返回错误码**，所以原来日志里只有一句
-`Failed to create capturer`，原因全丢了。现在（`e1a820700`）：
+三件事同时确定：
 
-- `libs/scrap/src/quartz/capturer.rs`：stream 为空、以及 `CGDisplayStreamStart` 的
-  CGError 都会打进日志；
-- `src/server/video_service.rs`：macOS 上采集失败时顺带查一次屏幕录制权限，
-  没权限时错误信息直接写明「the screen recording permission is not granted」；
-- `libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时，退回逻辑分辨率再试一次
-  （显示器的界面分辨率被缩放过时有用）。
+1. **不是尺寸问题**：3584x2240 和降级后的 1792x1120 **两个尺寸都被拒**；
+2. **app 自己说录屏权限没生效**：`CGPreflightScreenCaptureAccess()` 返回 false，
+   也就是 TCC 里**当前这个二进制没有被授权**；
+3. 于是 `CGDisplayStreamCreateWithDispatchQueue` 直接返回空 —— macOS 不给没授权的进程建流。
 
-### 2026-12-28 定位到采集尺寸（同一包换台机器就正常）
+### 为什么会出现这种局面
 
-客户用**同一份 1.5.6 包**在一台 2015 13" MacBook Pro（macOS 12.7.6）上被控，
-**画面正常**；但 2019 16" MacBook Pro（macOS 15.8）上就是建不出采集器。
-两台机器的差别正好落在采集尺寸上：
+- 我们的 dmg 是 **ad-hoc 签名**（`codesign -dv` 显示 `Signature=adhoc`、
+  `TeamIdentifier=not set`），TCC 的授权记录是按**二进制的 code signature** 记的，
+  **换一次包签名就变一次**，旧的授权立刻失效。
+- 授权还必须在**进程启动时**才生效：给正在运行的 app 授权，不重启它是不算数的。
+- 所以：给 1.5.6 授权 ≠ 给 1.5.7 授权；1.5.6 授权后没重启 app 也等于没授权。
 
-| 机器 | 面板原生 | 默认 HiDPI（逻辑） | RustDesk 请求的采集尺寸 | 结果 |
-|---|---|---|---|---|
-| 13" 2015 | 2560x1600 | 1280x800 | 2560x1600（= 原生） | ✓ 正常 |
-| 16" 2019 | 3072x1920 | 1792x1120 | **3584x2240（> 原生）** | ✗ 建不出采集器 |
-
-`Display::width()`（`libs/scrap/src/quartz/display.rs`）按「逻辑分辨率 × scale」
-算采集尺寸。16 寸的默认 HiDPI 模式是 1792x1120，×2 就是 3584x2240，
-**超过了面板的 3072x1920**，WindowServer 直接拒绝，`CGDisplayStreamCreate` 返回空。
-13 寸那台的 2560x1600 正好等于原生，所以没事。
+这也解释了「为什么第一版在 16 寸上正常」：**那时机器上是 macOS 12/13**，
+而且授权是给那一版签名的。同一份代码、同一台机器，12/13 上 `CGDisplayStream` 正常；
+13 寸那台现在还停在 macOS 12.7.6，装 1.5.6 时现场授权过，所以一直正常。
 
 ### 1.5.7 的修法
 
-`libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时，**退回逻辑分辨率再试一次**
-（3584x2240 → 1792x1120，在原生尺寸以内，一定能建起来），
-日志里打 `Capture at 3584x2240 failed, retry at 1792x1120`。
-另外 `libs/scrap/src/quartz/capturer.rs` 会把 CGError 和「stream 为空」写进日志，
-`src/server/video_service.rs` 在 macOS 上会顺带查一次屏幕录制权限，
-没权限时错误信息直接写明，不再是一句没头没尾的 `Failed to create capturer`。
+- `libs/scrap/src/quartz/capturer.rs`：stream 为空、以及 `CGDisplayStreamStart` 的
+  CGError 都打进日志；
+- `src/server/video_service.rs`：
+  - 采集失败时顺带查一次屏幕录制权限，没权限时错误信息直接写明
+    「the screen recording permission is not granted」；
+  - **缺权限时主动向 macOS 请求一次录屏权限**（每个进程只请求一次，
+    `CGRequestScreenCaptureAccess()` 会弹出系统授权框）——
+    客户在**被控的那台 mac**上点一下「允许」，下一秒采集就恢复，
+    不用再翻系统设置、也不用再找我们；
+- `libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时退回逻辑分辨率再试一次
+  （这次没派上用场，但对界面分辨率被缩放过的机器有用，保留）。
 
 ### 排除掉的
 
 - **不是 macOS 26 的 TCC responsible-process 规则**：客户机是 macOS 15.8，
   那条规则是 26 才开始的（上游 discussion #15364）。
 - **不是启动上下文**：手动双击打开 app 一样失败。
+- **不是采集尺寸**：两个尺寸都被拒，见上面的日志。
 - **不是编码/解码/连接层**：见上。
 - **不是 ad-hoc 签名本身**：13 寸那台同样是 ad-hoc 签名，正常。
 
-### 需要客户提供
+### 已知遗留（上游问题，我们没搬）
 
-- mac 端日志：`~/Library/Logs/RemoteDesk/RemoteDesk_rCURRENT.log`
-  （重点看 `video_service` 与 `display` 段）。
+macOS 15 把 `CGDisplayStream` 标记为 obsoleted（内部转 ScreenCaptureKit），
+上游 issue #16402 记录了另一种表现：**建流成功但画面全黑**，且「显示器睡眠再唤醒」能恢复。
+兜底方案是上游 PR #16464（`CGWindowListCreateImage` 采集器 + 3 秒健康探测）。
+我们这次没搬：它要改 5 个文件、约 250 行，而且本机没有 macOS 工具链，
+**改完无法本地编译验证**，只能靠 CI 逐个试。客户机上的具体表现是「建不出流」，
+不是「全黑」，所以先不做；等真遇到「授权给了还是黑屏」的机器再上。
 
 ### 发布说明要写
 
-升级到 1.5.6 的 macOS 用户，请在「系统设置 → 隐私与安全性 → 屏幕录制」和
-「辅助功能」里重新授权 RemoteDesk（新版本签名变化，macOS 会撤销旧授权）。
+- 升级到新版本的 macOS 用户，请在「系统设置 → 隐私与安全性 → 屏幕录制」里
+  重新授权 RemoteDesk（我们的包是 ad-hoc 签名，每次升级签名都会变，
+  macOS 会把旧授权作废）；授权后如果还没画面，请**完全退出 RemoteDesk 再打开**。
+- 新版本（1.5.7 起）在采集因为缺权限失败时，会**主动弹窗请求录屏权限**，
+  点「允许」即可，不需要手动去系统设置里找。
 
 
