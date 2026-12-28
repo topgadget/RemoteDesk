@@ -527,6 +527,27 @@ run `52045970450`）重建；文件名、URL 全部不变，旧件备份在服�
 MSI 是本地构建的（步骤见 `deploy/README.md`），包里的 `app.so` 是 13829024 字节的新版
 Flutter bundle。
 
+### 2026-12-29：这个功能其实一直没工作过（1.5.7 修）
+
+真机一测发现按钮和拖拽都没反应。查下来是两个 bug：
+
+1. **拖拽永远不开始**：拖拽检测挂在 tab 的 `GestureDetector.onPanStart` 上，而 tab 栏是
+   一个**可横向滚动的 ListView**，它的横向拖动识别器在手势竞技场里先接受
+   （横向 slop 18px vs pan slop 36px），tab 的 pan 根本不触发，轮询光标的逻辑从没跑过。
+   改用 `Listener` 拿原始指针事件（不参与竞技场），里面保留 upstream 那个空的 pan，
+   保持「拖 tab 时列表不滚动、窗口不跟着动」的上游行为。
+2. **坐标算错**：`PointerEvent.position` 是**相对控件**的（相对 tab 栏），不是相对窗口的，
+   窗口原点因此算错，「光标是否离开窗口」永远不成立。改用 GlobalKey 换算成窗口坐标。
+
+另外按钮路径原来会**优先复用一个隐藏的「不活动」窗口**（tab 被搬过去但窗口不显示，
+用户看着就是「什么都没反应」），而且中间任何异常都被 `async` 吞掉、一行日志都没有。
+现在分离出来的 tab **一定开自己的新窗口**，每一步都有 `debugPrint`。
+
+拖拽逻辑抽成了独立组件 `DetachableTab`（`flutter/lib/utils/tab_detach.dart`），
+并补了 **widget 测试**（`flutter/test/tab_detach_widget_test.dart`）：用假的
+`screen_retriever` 通道驱动真实指针事件，覆盖「拖出窗口会分离 / 点击不分离 /
+窗口内拖动不分离」三个场景。上一版只有纯函数的单测，所以这两个 bug 一个都没被测出来。
+
 ## 12. 2026-12-27：Windows 重装后一直离线（`stop-service` 残留）+ 版本号升到 1.5.6
 
 ### 现象
