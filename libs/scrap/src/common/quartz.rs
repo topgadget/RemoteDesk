@@ -1,4 +1,5 @@
 use crate::{quartz, Frame, Pixfmt};
+use hbb_common::log;
 use std::sync::{Arc, Mutex, TryLockError};
 use std::{io, mem};
 
