@@ -370,6 +370,7 @@ fn create_capturer(
                         #[cfg(target_os = "macos")]
                         {
                             if !crate::platform::macos::is_can_screen_recording(false) {
+                                request_screen_recording_permission();
                                 return "Failed to create capturer: the screen recording permission is not granted";
                             }
                         }
@@ -379,6 +380,23 @@ fn create_capturer(
             }
         }
     };
+}
+
+/// Ask macOS to show the screen recording prompt once per process.
+///
+/// Without the permission the capture fails silently on the viewer's side, so
+/// the user on this machine has to be told what to grant.
+#[cfg(target_os = "macos")]
+fn request_screen_recording_permission() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static REQUESTED: AtomicBool = AtomicBool::new(false);
+    if REQUESTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    log::warn!("Screen recording permission is missing, asking macOS for it");
+    std::thread::spawn(|| {
+        crate::platform::macos::is_can_screen_recording(true);
+    });
 }
 
 // This function works on privacy mode. Windows only for now.
