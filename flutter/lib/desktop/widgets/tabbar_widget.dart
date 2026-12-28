@@ -16,7 +16,6 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/tab_detach.dart';
 import 'package:get/get.dart';
 import 'package:get/get_rx/src/rx_workers/utils/debouncer.dart';
-import 'package:screen_retriever/screen_retriever.dart';
 import 'package:scroll_pos/scroll_pos.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -27,16 +26,6 @@ const double _kTabBarHeight = kDesktopRemoteTabBarHeight;
 const double _kIconSize = 18;
 const double _kDividerIndent = 10;
 const double _kActionIconSize = 12;
-
-/// How far the cursor has to leave the window before the dragged tab is
-/// detached into a window of its own.
-const double _kDetachMargin = 12.0;
-
-/// How far the tab has to be dragged before it can be detached.
-const double _kDetachMinDragDistance = 30.0;
-
-/// How often the cursor position is polled while a tab is dragged.
-const Duration _kDetachPollInterval = Duration(milliseconds: 40);
 
 class TabInfo {
   final String key; // Notice: cm use client_id.toString() as key
@@ -1052,7 +1041,7 @@ class _ListView extends StatelessWidget {
                     onDetach: onDetach,
                   ),
                 );
-                return _DetachableTab(
+                return DetachableTab(
                   tabKey: tab.key,
                   onDetach: onDetach,
                   child: child,
@@ -1061,205 +1050,6 @@ class _ListView extends StatelessWidget {
   }
 }
 
-/// Watches a tab that is being dragged, so that it can be detached into a
-/// window of its own.
-///
-/// A tab that is dragged out of the window stops receiving pointer events as
-/// soon as the cursor leaves the window, so the cursor position is polled to
-/// find out whether the tab was dragged out and where it was dropped.
-class _DetachableTab extends StatefulWidget {
-  final String tabKey;
-  final TabDetachCallback? onDetach;
-  final Widget child;
-
-  const _DetachableTab(
-      {Key? key,
-      required this.tabKey,
-      required this.onDetach,
-      required this.child})
-      : super(key: key);
-
-  @override
-  State<_DetachableTab> createState() => _DetachableTabState();
-}
-
-class _DetachableTabState extends State<_DetachableTab> {
-  final _childKey = GlobalKey();
-  Timer? _timer;
-  // The cursor position when the drag started.
-  Offset? _cursorStart;
-  // The position of the pointer when the drag started, relative to the window.
-  Offset? _pointerStart;
-  // The top left corner of the window on the screen.
-  Offset? _windowOrigin;
-  Size _viewSize = Size.zero;
-  bool _detaching = false;
-  // The pointer is released outside of the window from time to time, that
-  // release is never delivered, so the polling stops on its own.
-  DateTime? _deadline;
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  void _onPointerDown(PointerDownEvent event) {
-    _pointerStart = event.position;
-    _viewSize = MediaQuery.of(context).size;
-    _readStartCursor();
-  }
-
-  void _onPointerMove(PointerMoveEvent event) {
-    if (_timer != null) {
-      return;
-    }
-    // The drag only starts when the pointer has moved, a click on a tab must
-    // not detach it.
-    final start = _pointerStart;
-    if (start != null && (event.position - start).distance > 4) {
-      _startPolling();
-    }
-  }
-
-  void _onPointerUp(PointerUpEvent event) {
-    _stopPolling();
-  }
-
-  void _onPointerCancel(PointerCancelEvent event) {
-    _stopPolling();
-  }
-
-  void _startPolling() {
-    _timer?.cancel();
-    _deadline = DateTime.now().add(const Duration(seconds: 60));
-    _timer = Timer.periodic(_kDetachPollInterval, (_) => _poll());
-  }
-
-  void _stopPolling() {
-    _timer?.cancel();
-    _timer = null;
-  }
-
-  /// The cursor is at an absolute position, the pointer of the drag is
-  /// relative to the window, so their difference is the position of the window.
-  Future<void> _readStartCursor() async {
-    try {
-      final cursor = await screenRetriever.getCursorScreenPoint();
-      if (!mounted) return;
-      _cursorStart = cursor;
-      final pointer = _pointerStart;
-      if (pointer != null) {
-        _windowOrigin = cursor - pointer;
-      }
-    } catch (e) {
-      debugPrint('Failed to read the cursor position: $e');
-    }
-  }
-
-  Future<void> _poll() async {
-    if (_detaching) {
-      _stopPolling();
-      return;
-    }
-    final deadline = _deadline;
-    if (deadline != null && DateTime.now().isAfter(deadline)) {
-      _stopPolling();
-      return;
-    }
-    final cursorStart = _cursorStart;
-    final pointerStart = _pointerStart;
-    if (cursorStart == null || pointerStart == null) {
-      return;
-    }
-    // The cursor is at an absolute position, the pointer is relative to the
-    // window, so their difference is the position of the window.
-    var windowOrigin = _windowOrigin;
-    if (windowOrigin == null) {
-      windowOrigin = cursorStart - pointerStart;
-      _windowOrigin = windowOrigin;
-    }
-    Offset cursor;
-    try {
-      cursor = await screenRetriever.getCursorScreenPoint();
-    } catch (e) {
-      debugPrint('Failed to read the cursor position: $e');
-      _stopPolling();
-      return;
-    }
-    // A short drag inside the window never detaches the tab.
-    final windowRect = Rect.fromLTWH(windowOrigin.dx, windowOrigin.dy,
-        _viewSize.width, _viewSize.height);
-    if (!shouldDetachTab(cursor, cursorStart, windowRect,
-        minDistance: _kDetachMinDragDistance, margin: _kDetachMargin)) {
-      return;
-    }
-    _detaching = true;
-    _stopPolling();
-    try {
-      await widget.onDetach!(
-          widget.tabKey, await _dropPlace(cursor, windowOrigin));
-    } catch (e) {
-      _detaching = false;
-      debugPrint('Failed to detach the tab: $e');
-    }
-  }
-
-  /// The place the tab was dropped at.
-  ///
-  /// The new window keeps the place of the tab in the tab bar and follows the
-  /// cursor from there.
-  Future<TabDropPlace> _dropPlace(Offset cursor, Offset windowOrigin) async {
-    final delta = _tabOriginInWindow() + (cursor - (_cursorStart ?? cursor));
-    final display = await displayAt(cursor);
-    if (display == null) {
-      return TabDropPlace(delta: delta);
-    }
-    final area = displayArea(display);
-    // Keep the new window on the display the cursor is on.
-    final origin = windowOrigin + delta;
-    return TabDropPlace(
-      delta: Offset(
-        origin.dx.clamp(area.left, area.right - 1) - windowOrigin.dx,
-        origin.dy.clamp(area.top, area.bottom - 1) - windowOrigin.dy,
-      ),
-      displaySize: area.size,
-      displayScaleFactor: display.scaleFactor?.toDouble(),
-    );
-  }
-
-  /// The top left corner of the tab, relative to the window.
-  Offset _tabOriginInWindow() {
-    final renderBox =
-        _childKey.currentContext?.findRenderObject() as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) {
-      return Offset.zero;
-    }
-    return renderBox.localToGlobal(Offset.zero);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.onDetach == null) {
-      return widget.child;
-    }
-    return Listener(
-      // The raw pointer events are used instead of a gesture: the tab bar is a
-      // scrollable list and its drag recognizer wins the gesture arena, so a
-      // pan on a tab would never start.
-      onPointerDown: _onPointerDown,
-      onPointerMove: _onPointerMove,
-      onPointerUp: _onPointerUp,
-      onPointerCancel: _onPointerCancel,
-      child: GestureDetector(
-        // The pan of upstream is kept: the tab bar must not scroll and the
-        // window must not be moved while a tab is dragged.
-        onPanStart: (e) {},
-        child: KeyedSubtree(key: _childKey, child: widget.child),
-      ),
-    );
-  }
-}
 
 class _Tab extends StatefulWidget {
   final int index;
