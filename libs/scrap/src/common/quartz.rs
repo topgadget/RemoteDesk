@@ -12,20 +12,52 @@ impl Capturer {
     pub fn new(display: Display) -> io::Result<Capturer> {
         let frame = Arc::new(Mutex::new(None));
 
-        let f = frame.clone();
-        let inner = quartz::Capturer::new(
+        let make_handler = || {
+            let f = frame.clone();
+            move |inner: quartz::Frame| {
+                if let Ok(mut f) = f.lock() {
+                    *f = Some(inner);
+                }
+            }
+        };
+
+        let inner = match quartz::Capturer::new(
             display.0,
             display.width(),
             display.height(),
             quartz::PixelFormat::Argb8888,
             Default::default(),
-            move |inner| {
-                if let Ok(mut f) = f.lock() {
-                    *f = Some(inner);
+            make_handler(),
+        ) {
+            Ok(inner) => inner,
+            Err(err) => {
+                // The WindowServer refuses a stream that is bigger than the
+                // display itself, which happens when the interface resolution
+                // is scaled. Retry at the logical size before giving up.
+                let scale = display.0.scale();
+                if scale <= 1.0 {
+                    return Err(io::Error::from(io::ErrorKind::Other));
                 }
-            },
-        )
-        .map_err(|_| io::Error::from(io::ErrorKind::Other))?;
+                let width = (display.width() as f64 / scale).round() as usize;
+                let height = (display.height() as f64 / scale).round() as usize;
+                log::warn!(
+                    "Capture at {}x{} failed, retry at {}x{}",
+                    display.width(),
+                    display.height(),
+                    width,
+                    height
+                );
+                quartz::Capturer::new(
+                    display.0,
+                    width,
+                    height,
+                    quartz::PixelFormat::Argb8888,
+                    Default::default(),
+                    make_handler(),
+                )
+                .map_err(|_| io::Error::from(io::ErrorKind::Other))?
+            }
+        };
 
         Ok(Capturer {
             inner,

@@ -364,7 +364,17 @@ fn create_capturer(
             {
                 log::debug!("Create capturer from scrap");
                 return Ok(Box::new(
-                    Capturer::new(display).with_context(|| "Failed to create capturer")?,
+                    Capturer::new(display).with_context(|| {
+                        // The macOS capture API fails without a code, so say
+                        // whether the permission is the reason.
+                        #[cfg(target_os = "macos")]
+                        {
+                            if !crate::platform::macos::is_can_screen_recording(false) {
+                                return "Failed to create capturer: the screen recording permission is not granted";
+                            }
+                        }
+                        "Failed to create capturer"
+                    })?,
                 ));
             }
         }

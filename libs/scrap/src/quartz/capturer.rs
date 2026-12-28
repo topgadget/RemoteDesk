@@ -66,6 +66,19 @@ impl Capturer {
             stream
         };
 
+        if stream.is_null() {
+            // CGDisplayStreamCreateWithDispatchQueue returns NULL without an
+            // error code. The usual reason is that the app is not allowed to
+            // record the screen, so say so instead of failing anonymously.
+            log::error!(
+                "CGDisplayStreamCreateWithDispatchQueue returned null for display {} at {}x{}",
+                display.id(),
+                width,
+                height
+            );
+            return Err(CGError::Failure);
+        }
+
         match unsafe { CGDisplayStreamStart(stream) } {
             CGError::Success => Ok(Capturer {
                 stream,
@@ -76,7 +89,16 @@ impl Capturer {
                 display,
                 stopped,
             }),
-            x => Err(x),
+            x => {
+                log::error!(
+                    "CGDisplayStreamStart failed for display {} at {}x{}: {:?}",
+                    display.id(),
+                    width,
+                    height,
+                    x
+                );
+                Err(x)
+            }
         }
     }
 
