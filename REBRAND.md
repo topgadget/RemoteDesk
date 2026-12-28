@@ -652,13 +652,26 @@ Windows 客户端能连上 mac 被控端：TCP 直连打通、peer info 正常�
 
 ### 剩下的两个可能
 
-1. **macOS 的屏幕录制授权没了**（最可能）：新构建的 app 签名变了，macOS 会把它当成
-   新 app，需要在「系统设置 → 隐私与安全性 → 屏幕录制」里重新授权一次，
-   授权后要**彻底退出并重开** app。没有授权时 `CGDisplayStream` 建不出来。
-2. **请求的采集尺寸被系统拒绝**：RustDesk 在 macOS 上按「显示器的逻辑分辨率 × scale」
-   采集（`libs/scrap/src/quartz/display.rs::Display::width()`），这台机器要的是
-   3584x2240。如果这个尺寸超过该显示器当前模式允许的原生像素，`CGDisplayStreamCreate`
-   也会直接失败。
+1. **macOS 的屏幕录制授权没落到真正在采集的那个进程上**。客户机是 **macOS 15.8**
+   （不是 26），所以 macOS 26 才开始查「responsible process」的规则不适用；
+   但我们的 dmg 是 **ad-hoc 签名**（没有开发者签名），TCC 的授权记录是按
+   二进制的 code signature 记的，换一次签名就失效 —— 每次出包都要重新授权。
+2. **请求的采集尺寸被系统拒绝**。RustDesk 在 macOS 上按「显示器的逻辑分辨率 × scale」
+   采集（`libs/scrap/src/quartz/display.rs::Display::width()`），这台机器是
+   16" 2019 MacBook Pro（原生 3072x1920，默认 HiDPI 1792x1120），所以请求的是
+   3584x2240。如果这个尺寸超过系统允许的上限，`CGDisplayStreamCreate` 会直接返回空。
+
+### 2026-12-28 加的诊断（1.5.7）
+
+`CGDisplayStreamCreate` 失败时**不返回错误码**，所以原来日志里只有一句
+`Failed to create capturer`，原因全丢了。现在（`e1a820700`）：
+
+- `libs/scrap/src/quartz/capturer.rs`：stream 为空、以及 `CGDisplayStreamStart` 的
+  CGError 都会打进日志；
+- `src/server/video_service.rs`：macOS 上采集失败时顺带查一次屏幕录制权限，
+  没权限时错误信息直接写明「the screen recording permission is not granted」；
+- `libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时，退回逻辑分辨率再试一次
+  （显示器的界面分辨率被缩放过时有用）。
 
 ### 需要客户提供
 
