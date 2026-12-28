@@ -252,9 +252,16 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
   /// [place] is the place the tab was dropped at, it is null when the tab was
   /// not dropped at a place.
   Future<void> _detachTabToNewWindow(String key, TabDropPlace? place) async {
-    final viewCameraPage = tabController.state.value.tabs
-        .firstWhereOrNull((tab) => tab.key == key)?.page as ViewCameraPage?;
+    final tabs = tabController.state.value.tabs;
+    final tab = tabs.firstWhereOrNull((tab) => tab.key == key);
+    if (tab == null) {
+      debugPrint('Failed to detach the tab $key: it is not in '
+          '${tabs.map((tab) => tab.key).toList()}');
+      return;
+    }
+    final viewCameraPage = tab.page as ViewCameraPage?;
     if (viewCameraPage == null) {
+      debugPrint('Failed to detach the tab $key: its page is not a camera page');
       return;
     }
     final sessionId = viewCameraPage.ffi.sessionId;
@@ -262,9 +269,11 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
     if (place != null) {
       frame = await detachFrameOf(windowId(), place);
     }
+    debugPrint('Detaching the tab $key of the window ${windowId()} '
+        'into a new window, frame: $frame');
     await DesktopMultiWindow.invokeMethod(
         kMainWindowId,
-        kWindowEventMoveTabToNewWindow,
+        place == null ? kWindowEventDetachTab : kWindowEventMoveTabToNewWindow,
         '$windowId(),$key,$sessionId,ViewCamera'
         '${frame != null ? ',${frame.left},${frame.top},${frame.width},${frame.height}' : ''}');
   }

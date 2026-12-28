@@ -72,9 +72,11 @@ class RustDeskMultiWindowManager {
   /// [frame] is the initial frame of the new window, in the coordinate space
   /// used by [WindowController.setFrame]. When it is null the new window keeps
   /// the default placement.
+  /// [forceNewWindow] always creates a window instead of moving the tab into
+  /// an inactive one.
   Future<void> moveTabToNewWindow(int windowId, String peerId, String sessionId,
       WindowType windowType,
-      {Rect? frame}) async {
+      {Rect? frame, bool forceNewWindow = false}) async {
     var params = {
       'type': windowType.index,
       'id': peerId,
@@ -92,7 +94,7 @@ class RustDeskMultiWindowManager {
     }
     // A tab that was dropped at a place needs a window of its own, an inactive
     // window would be restored at the place it was left at.
-    final forceNewWindow = frame != null;
+    forceNewWindow = forceNewWindow || frame != null;
     MultiWindowCallResult? result;
     if (windowType == WindowType.RemoteDesktop) {
       result = await _newSession(
@@ -115,6 +117,8 @@ class RustDeskMultiWindowManager {
         forceNewWindow: forceNewWindow,
       );
     }
+    debugPrint('Moved the tab of $peerId into the window '
+        '${result?.windowId}');
     if (frame != null && result != null && result.windowId != kInvalidWindowId) {
       // The new window sets the same frame when it is ready, so the order in
       // which the two of them happen does not matter.

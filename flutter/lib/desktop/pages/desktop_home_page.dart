@@ -827,7 +827,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],
           dy: call.arguments['dy']);
-      } else if (call.method == kWindowEventMoveTabToNewWindow) {
+      } else if (call.method == kWindowEventMoveTabToNewWindow ||
+          call.method == kWindowEventDetachTab) {
         final args = call.arguments.split(',');
         int? windowId;
         try {
@@ -849,13 +850,22 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           final top = double.tryParse(args[5]);
           final width = double.tryParse(args[6]);
           final height = double.tryParse(args[7]);
-          if (left != null && top != null && width != null && height != null) {
+          if (left != null &&
+              top != null &&
+              width != null &&
+              height != null) {
             frame = Rect.fromLTWH(left, top, width, height);
           }
         }
         if (windowId != null && windowType != null) {
+          debugPrint('Moving the tab ${args[1]} of the window $windowId into a '
+              'window of its own, frame: $frame');
           await rustDeskWinManager.moveTabToNewWindow(
-              windowId, args[1], args[2], windowType, frame: frame);
+              windowId, args[1], args[2], windowType,
+              frame: frame,
+              // A detached tab always gets a window of its own, an inactive
+              // window would stay in the background.
+              forceNewWindow: call.method == kWindowEventDetachTab);
         }
       } else if (call.method == kWindowEventOpenMonitorSession) {
         final args = jsonDecode(call.arguments);

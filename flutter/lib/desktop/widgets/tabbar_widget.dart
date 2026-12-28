@@ -1094,6 +1094,9 @@ class _DetachableTabState extends State<_DetachableTab> {
   Offset? _windowOrigin;
   Size _viewSize = Size.zero;
   bool _detaching = false;
+  // The pointer is released outside of the window from time to time, that
+  // release is never delivered, so the polling stops on its own.
+  DateTime? _deadline;
 
   @override
   void dispose() {
@@ -1101,23 +1104,36 @@ class _DetachableTabState extends State<_DetachableTab> {
     super.dispose();
   }
 
-  void _onPanDown(DragDownDetails details) {
-    _pointerStart = details.globalPosition;
+  void _onPointerDown(PointerDownEvent event) {
+    _pointerStart = event.position;
     _viewSize = MediaQuery.of(context).size;
     _readStartCursor();
   }
 
-  void _onPanStart(DragStartDetails details) {
+  void _onPointerMove(PointerMoveEvent event) {
+    if (_timer != null) {
+      return;
+    }
+    // The drag only starts when the pointer has moved, a click on a tab must
+    // not detach it.
+    final start = _pointerStart;
+    if (start != null && (event.position - start).distance > 4) {
+      _startPolling();
+    }
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    _stopPolling();
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    _stopPolling();
+  }
+
+  void _startPolling() {
     _timer?.cancel();
+    _deadline = DateTime.now().add(const Duration(seconds: 60));
     _timer = Timer.periodic(_kDetachPollInterval, (_) => _poll());
-  }
-
-  void _onPanEnd(DragEndDetails details) {
-    _stopPolling();
-  }
-
-  void _onPanCancel() {
-    _stopPolling();
   }
 
   void _stopPolling() {
@@ -1146,11 +1162,22 @@ class _DetachableTabState extends State<_DetachableTab> {
       _stopPolling();
       return;
     }
+    final deadline = _deadline;
+    if (deadline != null && DateTime.now().isAfter(deadline)) {
+      _stopPolling();
+      return;
+    }
     final cursorStart = _cursorStart;
     final pointerStart = _pointerStart;
-    final windowOrigin = _windowOrigin;
-    if (cursorStart == null || pointerStart == null || windowOrigin == null) {
+    if (cursorStart == null || pointerStart == null) {
       return;
+    }
+    // The cursor is at an absolute position, the pointer is relative to the
+    // window, so their difference is the position of the window.
+    var windowOrigin = _windowOrigin;
+    if (windowOrigin == null) {
+      windowOrigin = cursorStart - pointerStart;
+      _windowOrigin = windowOrigin;
     }
     Offset cursor;
     try {
@@ -1216,14 +1243,20 @@ class _DetachableTabState extends State<_DetachableTab> {
     if (widget.onDetach == null) {
       return widget.child;
     }
-    return GestureDetector(
-      // The pan is claimed here so that dragging a tab does not move the
-      // window.
-      onPanDown: _onPanDown,
-      onPanStart: _onPanStart,
-      onPanEnd: _onPanEnd,
-      onPanCancel: _onPanCancel,
-      child: KeyedSubtree(key: _childKey, child: widget.child),
+    return Listener(
+      // The raw pointer events are used instead of a gesture: the tab bar is a
+      // scrollable list and its drag recognizer wins the gesture arena, so a
+      // pan on a tab would never start.
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: _onPointerUp,
+      onPointerCancel: _onPointerCancel,
+      child: GestureDetector(
+        // The pan of upstream is kept: the tab bar must not scroll and the
+        // window must not be moved while a tab is dragged.
+        onPanStart: (e) {},
+        child: KeyedSubtree(key: _childKey, child: widget.child),
+      ),
     );
   }
 }
@@ -1391,8 +1424,11 @@ class _TabState extends State<_Tab> with RestorationMixin {
                               Obx((() => _DetachButton(
                                     visible: hover.value,
                                     tabSelected: isSelected,
-                                    onDetach: () =>
-                                        widget.onDetach!(widget.tabInfoKey, null),
+                                    onDetach: () {
+                                      debugPrint(
+                                          'Detach tab ${widget.tabInfoKey} into a window of its own');
+                                      widget.onDetach!(widget.tabInfoKey, null);
+                                    },
                                   ))),
                             Obx((() => _CloseButton(
                                   visible: hover.value && widget.closable,

@@ -257,9 +257,16 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   /// [place] is the place the tab was dropped at, it is null when the tab was
   /// not dropped at a place.
   Future<void> _detachTabToNewWindow(String key, TabDropPlace? place) async {
-    final remotePage = tabController.state.value.tabs
-        .firstWhereOrNull((tab) => tab.key == key)?.page as RemotePage?;
+    final tabs = tabController.state.value.tabs;
+    final tab = tabs.firstWhereOrNull((tab) => tab.key == key);
+    if (tab == null) {
+      debugPrint('Failed to detach the tab $key: it is not in '
+          '${tabs.map((tab) => tab.key).toList()}');
+      return;
+    }
+    final remotePage = tab.page as RemotePage?;
     if (remotePage == null) {
+      debugPrint('Failed to detach the tab $key: its page is not a remote page');
       return;
     }
     final sessionId = remotePage.ffi.sessionId;
@@ -267,9 +274,11 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     if (place != null) {
       frame = await detachFrameOf(windowId(), place);
     }
+    debugPrint('Detaching the tab $key of the window ${windowId()} '
+        'into a new window, frame: $frame');
     await DesktopMultiWindow.invokeMethod(
         kMainWindowId,
-        kWindowEventMoveTabToNewWindow,
+        place == null ? kWindowEventDetachTab : kWindowEventMoveTabToNewWindow,
         '$windowId(),$key,$sessionId,RemoteDesktop'
         '${frame != null ? ',${frame.left},${frame.top},${frame.width},${frame.height}' : ''}');
   }
