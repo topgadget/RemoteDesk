@@ -627,20 +627,46 @@ Windows 客户端能连上 mac 被控端：TCP 直连打通、peer info 正常�
   选的就是客户端能解的 AV1；客户端这边的 AV1 解码器是好的
   （连 Windows 被控端时同样走 AV1，日志有 `create AV1 decoder success`）。
 - **不是连接/协议层**：hbbs 配对、relay、peer info、音频都正常。
+- **不是编码器**：mac 端日志 `connection count: 1, used preference: Auto, encoder: AV1`
+  说明编码协商已经定了，根本没走到编码那一步。
 
-### 剩下的可能
+### 2026-12-28 的 mac 端日志（决定性证据）
+
+```
+[08:26:10.401487] DEBUG [src/server/video_service.rs:487] #displays=1, current=0, origin: (0, 0), width=3584, height=2240, cpus=6/12, name:69734662
+[08:26:10.401543] DEBUG [src/server/video_service.rs:516] Try create capturer with capturer privacy mode id 0
+[08:26:10.401552] DEBUG [src/server/video_service.rs:365] Create capturer from scrap
+[08:26:10.404964] INFO  [src/server/video_service.rs:1059] stop video service: monitor0
+[08:26:10.405001] ERROR [src/server/service.rs:308] Error of monitor0 service: Failed to create capturer
+```
+
+每 ~1 秒重试一次，全程如此。**画面采集器根本没建起来** —— 显示器枚举正常
+（`CGGetOnlineDisplayList` 不需要授权），音频采集也正常
+（`Audio capture start call succeeded`），唯独 `CGDisplayStreamCreateWithDispatchQueue`
+这一下失败。所以问题在 macOS 的采集侧，跟编码、协议、客户端都无关。
+
+失败点在 `libs/scrap/src/quartz/capturer.rs::Capturer::new()`：
+`CGDisplayStreamCreateWithDispatchQueue` 返回空 / `CGDisplayStreamStart` 返回错误。
+上层用 `.with_context(|| "Failed to create capturer")` 包了一层，而
+`src/server/service.rs:308` 用 `{}` 打印，**CGError 的具体码被丢掉了**。
+
+### 剩下的两个可能
 
 1. **macOS 的屏幕录制授权没了**（最可能）：新构建的 app 签名变了，macOS 会把它当成
-   新 app，需要在「系统设置 → 隐私与安全性 → 屏幕录制」里重新授权一次。
-   没有授权时 `CGDisplayStream` 拿不到画面。
-2. Mac 处于锁屏 / 休眠，屏幕没有内容。
-3. mac 上跑的不是新版，或者 app 根本没在跑。
+   新 app，需要在「系统设置 → 隐私与安全性 → 屏幕录制」里重新授权一次，
+   授权后要**彻底退出并重开** app。没有授权时 `CGDisplayStream` 建不出来。
+2. **请求的采集尺寸被系统拒绝**：RustDesk 在 macOS 上按「显示器的逻辑分辨率 × scale」
+   采集（`libs/scrap/src/quartz/display.rs::Display::width()`），这台机器要的是
+   3584x2240。如果这个尺寸超过该显示器当前模式允许的原生像素，`CGDisplayStreamCreate`
+   也会直接失败。
 
 ### 需要客户提供
 
 - mac 端日志：`~/Library/Logs/RemoteDesk/RemoteDesk_rCURRENT.log`
   （重点看 `video_service` 与 `display` 段）。
 - 「系统设置 → 隐私与安全性 → 屏幕录制」里 RemoteDesk 的开关状态。
+- 如果重新授权 + 重开 app 还是不行，把显示器的分辨率临时改小一档再试一次
+  （能区分上面第 2 条）。
 
 ### 发布说明要写
 
