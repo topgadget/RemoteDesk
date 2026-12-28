@@ -673,13 +673,43 @@ Windows 客户端能连上 mac 被控端：TCP 直连打通、peer info 正常�
 - `libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时，退回逻辑分辨率再试一次
   （显示器的界面分辨率被缩放过时有用）。
 
+### 2026-12-28 定位到采集尺寸（同一包换台机器就正常）
+
+客户用**同一份 1.5.6 包**在一台 2015 13" MacBook Pro（macOS 12.7.6）上被控，
+**画面正常**；但 2019 16" MacBook Pro（macOS 15.8）上就是建不出采集器。
+两台机器的差别正好落在采集尺寸上：
+
+| 机器 | 面板原生 | 默认 HiDPI（逻辑） | RustDesk 请求的采集尺寸 | 结果 |
+|---|---|---|---|---|
+| 13" 2015 | 2560x1600 | 1280x800 | 2560x1600（= 原生） | ✓ 正常 |
+| 16" 2019 | 3072x1920 | 1792x1120 | **3584x2240（> 原生）** | ✗ 建不出采集器 |
+
+`Display::width()`（`libs/scrap/src/quartz/display.rs`）按「逻辑分辨率 × scale」
+算采集尺寸。16 寸的默认 HiDPI 模式是 1792x1120，×2 就是 3584x2240，
+**超过了面板的 3072x1920**，WindowServer 直接拒绝，`CGDisplayStreamCreate` 返回空。
+13 寸那台的 2560x1600 正好等于原生，所以没事。
+
+### 1.5.7 的修法
+
+`libs/scrap/src/common/quartz.rs`：整分辨率采集被拒时，**退回逻辑分辨率再试一次**
+（3584x2240 → 1792x1120，在原生尺寸以内，一定能建起来），
+日志里打 `Capture at 3584x2240 failed, retry at 1792x1120`。
+另外 `libs/scrap/src/quartz/capturer.rs` 会把 CGError 和「stream 为空」写进日志，
+`src/server/video_service.rs` 在 macOS 上会顺带查一次屏幕录制权限，
+没权限时错误信息直接写明，不再是一句没头没尾的 `Failed to create capturer`。
+
+### 排除掉的
+
+- **不是 macOS 26 的 TCC responsible-process 规则**：客户机是 macOS 15.8，
+  那条规则是 26 才开始的（上游 discussion #15364）。
+- **不是启动上下文**：手动双击打开 app 一样失败。
+- **不是编码/解码/连接层**：见上。
+- **不是 ad-hoc 签名本身**：13 寸那台同样是 ad-hoc 签名，正常。
+
 ### 需要客户提供
 
 - mac 端日志：`~/Library/Logs/RemoteDesk/RemoteDesk_rCURRENT.log`
   （重点看 `video_service` 与 `display` 段）。
-- 「系统设置 → 隐私与安全性 → 屏幕录制」里 RemoteDesk 的开关状态。
-- 如果重新授权 + 重开 app 还是不行，把显示器的分辨率临时改小一档再试一次
-  （能区分上面第 2 条）。
 
 ### 发布说明要写
 
