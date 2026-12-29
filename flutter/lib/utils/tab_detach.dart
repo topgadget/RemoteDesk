@@ -3,7 +3,9 @@ import 'dart:math';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/consts.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 
 /// How far the cursor has to leave the window before the dragged tab is
@@ -173,6 +175,53 @@ double distanceToRect(Offset point, Rect rect) {
   return dx * dx + dy * dy;
 }
 
+/// The position of the cursor on the screen, in logical pixels.
+///
+/// The `screen_retriever` plugin is registered in the main window of a multi
+/// window app only, the other windows have to ask the main window for it.
+Future<Offset?> globalCursorPosition() async {
+  try {
+    return await screenRetriever.getCursorScreenPoint();
+  } on MissingPluginException {
+    // The plugin is not registered in this window, ask the main window.
+  } catch (e) {
+    debugPrint('Failed to read the cursor position: $e');
+    return null;
+  }
+  try {
+    final result =
+        await DesktopMultiWindow.invokeMethod(kMainWindowId, kWindowEventGetCursorPos);
+    if (result is String && result.isNotEmpty) {
+      final parts = result.split(',');
+      if (parts.length == 2) {
+        final x = double.tryParse(parts[0]);
+        final y = double.tryParse(parts[1]);
+        if (x != null && y != null) {
+          return Offset(x, y);
+        }
+      }
+    }
+  } catch (e) {
+    debugPrint('Failed to ask the main window for the cursor position: $e');
+  }
+  return null;
+}
+
+/// The message that tells the main window to detach a tab into a window of its
+/// own.
+///
+/// [frame] is the place the tab was dropped at, it is absent when the tab was
+/// not dropped at a place.
+String detachTabMessage(int windowId, String key, Object sessionId,
+    String windowType,
+    {Rect? frame}) {
+  final message = '$windowId,$key,$sessionId,$windowType';
+  if (frame == null) {
+    return message;
+  }
+  return '$message,${frame.left},${frame.top},${frame.width},${frame.height}';
+}
+
 /// A tab that can be detached into a window of its own.
 ///
 /// The tab bar is a scrollable list, so a pan gesture on a tab loses the
@@ -274,16 +323,12 @@ class _DetachableTabState extends State<DetachableTab> {
   /// The cursor is at an absolute position, the pointer of the drag is
   /// relative to the window, so their difference is the position of the window.
   Future<void> _readStartCursor() async {
-    try {
-      final cursor = await screenRetriever.getCursorScreenPoint();
-      if (!mounted) return;
-      _cursorStart = cursor;
-      final pointer = _pointerStart;
-      if (pointer != null) {
-        _windowOrigin = cursor - pointer;
-      }
-    } catch (e) {
-      debugPrint('Failed to read the cursor position: $e');
+    final cursor = await globalCursorPosition();
+    if (!mounted || cursor == null) return;
+    _cursorStart = cursor;
+    final pointer = _pointerStart;
+    if (pointer != null) {
+      _windowOrigin = cursor - pointer;
     }
   }
 
@@ -311,7 +356,12 @@ class _DetachableTabState extends State<DetachableTab> {
     }
     Offset cursor;
     try {
-      cursor = await screenRetriever.getCursorScreenPoint();
+      final position = await globalCursorPosition();
+      if (position == null) {
+        _stopPolling();
+        return;
+      }
+      cursor = position;
     } catch (e) {
       debugPrint('Failed to read the cursor position: $e');
       _stopPolling();

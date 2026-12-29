@@ -19,6 +19,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/platform_channel.dart';
 import 'package:get/get.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:window_manager/window_manager.dart';
@@ -827,6 +828,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         return RdPlatformChannel.instance.bumpMouse(
           dx: call.arguments['dx'],
           dy: call.arguments['dy']);
+      } else if (call.method == kWindowEventGetCursorPos) {
+        // The `screen_retriever` plugin is only registered in this window, the
+        // other windows ask it for the position of the cursor.
+        try {
+          final cursor = await screenRetriever.getCursorScreenPoint();
+          return '${cursor.dx},${cursor.dy}';
+        } catch (e) {
+          debugPrint('Failed to read the cursor position: $e');
+          return '';
+        }
       } else if (call.method == kWindowEventMoveTabToNewWindow ||
           call.method == kWindowEventDetachTab) {
         final args = call.arguments.split(',');

@@ -279,8 +279,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     await DesktopMultiWindow.invokeMethod(
         kMainWindowId,
         place == null ? kWindowEventDetachTab : kWindowEventMoveTabToNewWindow,
-        '$windowId(),$key,$sessionId,RemoteDesktop'
-        '${frame != null ? ',${frame.left},${frame.top},${frame.width},${frame.height}' : ''}');
+        detachTabMessage(windowId(), key, sessionId, 'RemoteDesktop',
+            frame: frame));
   }
 
   // Note: Some dup code to ../widgets/remote_toolbar

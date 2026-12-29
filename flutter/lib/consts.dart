@@ -81,6 +81,11 @@ const String kWindowEventSetFullscreen = "set_fullscreen";
 const String kWindowEventMoveTabToNewWindow = "move_tab_to_new_window";
 /// Detaches a tab into a window of its own, the window is always a new one.
 const String kWindowEventDetachTab = "detach_tab";
+/// Asks the main window for the position of the cursor on the screen.
+///
+/// The `screen_retriever` plugin is registered in the main window of a multi
+/// window app only, the other windows have to ask for the position.
+const String kWindowEventGetCursorPos = "get_cursor_pos";
 const String kWindowEventGetCachedSessionData = "get_cached_session_data";
 const String kWindowEventOpenMonitorSession = "open_monitor_session";
 

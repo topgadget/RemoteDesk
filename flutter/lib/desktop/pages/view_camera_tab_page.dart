@@ -274,8 +274,8 @@ class _ViewCameraTabPageState extends State<ViewCameraTabPage> {
     await DesktopMultiWindow.invokeMethod(
         kMainWindowId,
         place == null ? kWindowEventDetachTab : kWindowEventMoveTabToNewWindow,
-        '$windowId(),$key,$sessionId,ViewCamera'
-        '${frame != null ? ',${frame.left},${frame.top},${frame.width},${frame.height}' : ''}');
+        detachTabMessage(windowId(), key, sessionId, 'ViewCamera',
+            frame: frame));
   }
 
   // Note: Some dup code to ../widgets/remote_toolbar

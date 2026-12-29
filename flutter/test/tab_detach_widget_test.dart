@@ -122,4 +122,20 @@ void main() {
 
     expect(detached, isFalse);
   });
+
+  test('the message that detaches a tab starts with the window id', () {
+    // The window id has to be interpolated as a number: '$windowId()' would
+    // interpolate the function itself and the main window would not be able to
+    // read the window the tab comes from.
+    final message =
+        detachTabMessage(7, 'peer', 'session', 'RemoteDesktop');
+    expect(message, '7,peer,session,RemoteDesktop');
+    expect(message.split(',').first, '7');
+  });
+
+  test('the message of a tab that was dropped carries the frame', () {
+    final message = detachTabMessage(7, 'peer', 'session', 'RemoteDesktop',
+        frame: const Rect.fromLTWH(10, 20, 300, 400));
+    expect(message, '7,peer,session,RemoteDesktop,10.0,20.0,300.0,400.0');
+  });
 }
