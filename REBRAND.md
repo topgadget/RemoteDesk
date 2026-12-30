@@ -798,4 +798,26 @@ macOS 15 把 `CGDisplayStream` 标记为 obsoleted（内部转 ScreenCaptureKit�
 
 ### 产物
 
+9 个产物全部重建（Windows 三个本地构建，macOS / Linux 六个由 CI
+`.github/workflows/build-crossplatform.yml` 重建，run `52741893766`），
+1.5.7 的文件名换成了新名字，1.5.6 的旧件备份到
+`/var/backups/hdmp/win-bak/` 与 `/var/backups/hdmp/cross-bak/` 之后下线，
+下载页（<https://api.hdmp.cn/releases/latest>，地址不变）仍然列 9 个产物。
+
+| 文件 | 字节 | sha256 |
+|---|---|---|
+| `RemoteDesk-1.5.7-portable.exe` | 24388096 | `1ea567703aeef2e13b6a2a565282a113d06a7a453027b438037ddccb425d8216` |
+| `RemoteDesk-1.5.7-x86_64.msi` | 24858413 | `00a1924513192eb5b668195d76845de52a0b4c7fc461095f4bab344c721d539c` |
+| `RemoteDesk-1.5.7-host-only-portable.exe` | 24386048 | `442ef6828cd02b98c3a9d94d9bf835fa432a448041b2562f7e5d671453238144` |
+| `RemoteDesk-1.5.7-x86_64.dmg` | 38081827 | `4bc9b1adbae5e8eb41d2670bc857abd9554a90801b00b53dd05ed937d02f4ec3` |
+| `RemoteDesk-1.5.7-aarch64.dmg` | 31437672 | `0ee50a161411d3cad3aa8b06b80513d0f8a1ff500726eb094d350b899582e777` |
+| `remotedesk-1.5.7-x86_64.deb` | 25744220 | `95822503fb3eaef2ba811d9689b96442eccf729ad93119af77c477030a70362f` |
+| `remotedesk-1.5.7-aarch64.deb` | 23977516 | `4c8d4d37a5b1d033e98b91205f0435b41020b62d25822f34df977a662d1b907f` |
+| `RemoteDesk-1.5.7-x86_64.AppImage` | 89242104 | `e5c0b42862b5bf0ec0bbc87d4dc98f07d58aa73b1ea2fa94d0f1f72f08ce63af` |
+| `RemoteDesk-1.5.7-aarch64.AppImage` | 86022664 | `f11ca420d5f92dfe71d25a8b2deaf26b019601c15e71a36486e369d9da54a17f` |
+
+这一轮 CI 的 macOS aarch64 job（`runs-on: macos-26`）反复排队超时被取消，
+最后靠 workflow 的「Re-run failed jobs」重跑才拿到（12-28 那轮也是这么解决的，
+`build-crossplatform.yml` 没有改动）。
+
 

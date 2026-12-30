@@ -98,8 +98,9 @@ SERVER_IP=101.132.103.209 SERVER_NAME=rs.hdmp.cn bash setup-server.sh
   按文件名里的 `x86_64` / `aarch64` 标架构）。
   CI 的 `.github/workflows/flutter-build.yml` "Build msi" 步骤也会产出
   `SignOutput/RemoteDesk-${VERSION}-${arch}.msi`（x86_64 与 aarch64 各一个），同样是装服务。
-  1.5.6 起文件名带版本号，所以 **9 个产物的直链都换了名字**（下载页地址不变），
-  旧的 1.5.5 文件已备份后从下载目录移除，页面仍然列 9 个产物。
+  1.5.6 起文件名带版本号，所以 **9 个产物的直链每次换版本都会改名**（下载页地址不变），
+  旧版本的文件备份后从下载目录移除，页面始终列 9 个产物。
+  换版本后要给客户的链接要一起换（页面上的链接是按文件名生成的 ✓）。
 
 ### macOS / Linux 产物（2026-12-30 重建）
 
@@ -110,8 +111,8 @@ CI（`.github/workflows/build-crossplatform.yml`，手动触发，run `527418937
 
 | 文件 | 字节 | sha256 |
 |---|---|---|
-| `RemoteDesk-1.5.7-x86_64.dmg` | 38069211 | `4edd37ecb68373afdd4a779df824cbacc8423700c2c072fd95c3692a8aec57aa` |
-| `RemoteDesk-1.5.7-aarch64.dmg` | （见 `REBRAND.md` §14） | |
+| `RemoteDesk-1.5.7-x86_64.dmg` | 38081827 | `4bc9b1adbae5e8eb41d2670bc857abd9554a90801b00b53dd05ed937d02f4ec3` |
+| `RemoteDesk-1.5.7-aarch64.dmg` | 31437672 | `0ee50a161411d3cad3aa8b06b80513d0f8a1ff500726eb094d350b899582e777` |
 | `remotedesk-1.5.7-x86_64.deb` | 25744220 | `95822503fb3eaef2ba811d9689b96442eccf729ad93119af77c477030a70362f` |
 | `remotedesk-1.5.7-aarch64.deb` | 23977516 | `4c8d4d37a5b1d033e98b91205f0435b41020b62d25822f34df977a662d1b907f` |
 | `RemoteDesk-1.5.7-x86_64.AppImage` | 89242104 | `e5c0b42862b5bf0ec0bbc87d4dc98f07d58aa73b1ea2fa94d0f1f72f08ce63af` |
