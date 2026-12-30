@@ -255,6 +255,8 @@ class DesktopTab extends StatefulWidget {
   final Color? selectedBorderColor;
   /// Detaches a tab into a window of its own, see [TabDetachCallback].
   final TabDetachCallback? onDetachTab;
+  /// A widget that is shown after the tabs, in the tab bar.
+  final Widget? trailingTabWidget;
 
   final DesktopTabController controller;
 
@@ -281,6 +283,7 @@ class DesktopTab extends StatefulWidget {
     this.unSelectedTabBackgroundColor,
     this.selectedBorderColor,
     this.onDetachTab,
+    this.trailingTabWidget,
   }) : super(key: key);
 
   static RxString tablabelGetter(String peerId) {
@@ -319,6 +322,7 @@ class _DesktopTabState extends State<DesktopTab>
       widget.unSelectedTabBackgroundColor;
   Color? get selectedBorderColor => widget.selectedBorderColor;
   TabDetachCallback? get onDetachTab => widget.onDetachTab;
+  Widget? get trailingTabWidget => widget.trailingTabWidget;
   DesktopTabController get controller => widget.controller;
   RxList<String> get invisibleTabKeys => widget.invisibleTabKeys;
   Debouncer get _scrollDebounce => widget._scrollDebounce;
@@ -697,6 +701,7 @@ class _DesktopTabState extends State<DesktopTab>
                                   unSelectedTabBackgroundColor,
                               selectedBorderColor: selectedBorderColor,
                               onDetachTab: onDetachTab,
+                              trailingTabWidget: trailingTabWidget,
                             ))),
                   ],
                 ))),
@@ -948,6 +953,8 @@ class _ListView extends StatelessWidget {
   final Color? selectedBorderColor;
   final Color? unSelectedTabBackgroundColor;
   final TabDetachCallback? onDetachTab;
+  /// A widget that is shown after the tabs, in the tab bar.
+  final Widget? trailingTabWidget;
 
   Rx<DesktopTabState> get state => controller.state;
 
@@ -962,6 +969,7 @@ class _ListView extends StatelessWidget {
     this.unSelectedTabBackgroundColor,
     this.selectedBorderColor,
     this.onDetachTab,
+    this.trailingTabWidget,
   });
 
   /// Check whether to show ListView
@@ -996,57 +1004,61 @@ class _ListView extends StatelessWidget {
         physics: const BouncingScrollPhysics(),
         children: isHideSingleItem()
             ? List.empty()
-            : state.value.tabs.asMap().entries.map((e) {
-                final index = e.key;
-                final tab = e.value;
-                final label = labelGetter == null
-                    ? Rx<String>(tab.label)
-                    : labelGetter!(tab.label);
-                // The last tab of a window has nothing to be detached from.
-                final onDetach =
-                    onDetachTab != null && state.value.tabs.length > 1
-                        ? onDetachTab
-                        : null;
-                final child = VisibilityDetector(
-                  key: ValueKey(tab.key),
-                  onVisibilityChanged: onVisibilityChanged,
-                  child: _Tab(
+            : [
+                ...state.value.tabs.asMap().entries.map((e) {
+                  final index = e.key;
+                  final tab = e.value;
+                  final label = labelGetter == null
+                      ? Rx<String>(tab.label)
+                      : labelGetter!(tab.label);
+                  // The last tab of a window has nothing to be detached from.
+                  final onDetach =
+                      onDetachTab != null && state.value.tabs.length > 1
+                          ? onDetachTab
+                          : null;
+                  final child = VisibilityDetector(
                     key: ValueKey(tab.key),
-                    index: index,
-                    tabInfoKey: tab.key,
-                    label: label,
-                    tabType: controller.tabType,
-                    selectedIcon: tab.selectedIcon,
-                    unselectedIcon: tab.unselectedIcon,
-                    closable: tab.closable,
-                    selected: state.value.selected,
-                    onClose: () {
-                      if (tab.onTabCloseButton != null) {
-                        tab.onTabCloseButton!();
-                      } else {
-                        controller.remove(index);
-                      }
-                    },
-                    onTap: () {
-                      controller.jumpTo(index);
-                      tab.onTap?.call();
-                    },
-                    tabBuilder: tabBuilder,
-                    tabMenuBuilder: tabMenuBuilder,
-                    maxLabelWidth: maxLabelWidth,
-                    selectedTabBackgroundColor: selectedTabBackgroundColor ??
-                        MyTheme.tabbar(context).selectedTabBackgroundColor,
-                    unSelectedTabBackgroundColor: unSelectedTabBackgroundColor,
-                    selectedBorderColor: selectedBorderColor,
+                    onVisibilityChanged: onVisibilityChanged,
+                    child: _Tab(
+                      key: ValueKey(tab.key),
+                      index: index,
+                      tabInfoKey: tab.key,
+                      label: label,
+                      tabType: controller.tabType,
+                      selectedIcon: tab.selectedIcon,
+                      unselectedIcon: tab.unselectedIcon,
+                      closable: tab.closable,
+                      selected: state.value.selected,
+                      onClose: () {
+                        if (tab.onTabCloseButton != null) {
+                          tab.onTabCloseButton!();
+                        } else {
+                          controller.remove(index);
+                        }
+                      },
+                      onTap: () {
+                        controller.jumpTo(index);
+                        tab.onTap?.call();
+                      },
+                      tabBuilder: tabBuilder,
+                      tabMenuBuilder: tabMenuBuilder,
+                      maxLabelWidth: maxLabelWidth,
+                      selectedTabBackgroundColor:
+                          selectedTabBackgroundColor ??
+                              MyTheme.tabbar(context).selectedTabBackgroundColor,
+                      unSelectedTabBackgroundColor: unSelectedTabBackgroundColor,
+                      selectedBorderColor: selectedBorderColor,
+                      onDetach: onDetach,
+                    ),
+                  );
+                  return DetachableTab(
+                    tabKey: tab.key,
                     onDetach: onDetach,
-                  ),
-                );
-                return DetachableTab(
-                  tabKey: tab.key,
-                  onDetach: onDetach,
-                  child: child,
-                );
-              }).toList()));
+                    child: child,
+                  );
+                }),
+                if (trailingTabWidget != null) trailingTabWidget!,
+              ]));
   }
 }
 
@@ -1394,8 +1406,12 @@ class _ActionIconState extends State<ActionIcon> {
 }
 
 class AddButton extends StatelessWidget {
+  /// Called instead of bringing the main window to the front.
+  final VoidCallback? onTap;
+
   const AddButton({
     Key? key,
+    this.onTap,
   }) : super(key: key);
 
   @override
@@ -1403,8 +1419,9 @@ class AddButton extends StatelessWidget {
     return ActionIcon(
         message: 'New Connection',
         icon: IconFont.add,
-        onTap: () => rustDeskWinManager.call(
-            WindowType.Main, kWindowMainWindowOnTop, ""),
+        onTap: onTap ??
+            () => rustDeskWinManager.call(
+                WindowType.Main, kWindowMainWindowOnTop, ""),
         isClose: false);
   }
 }

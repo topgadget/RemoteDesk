@@ -14,6 +14,7 @@ import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/desktop/widgets/material_mod_popup_menu.dart'
     as mod_menu;
+import 'package:flutter_hbb/desktop/widgets/new_connection_dialog.dart';
 import 'package:flutter_hbb/desktop/widgets/popup_menu.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/utils/tab_detach.dart';
@@ -147,9 +148,10 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             _RelativeMouseModeHint(tabController: tabController),
-            const AddButton(),
+            AddButton(onTap: _showNewConnectionDialog),
           ],
         ),
+        trailingTabWidget: _buildAddConnectionButton(),
         selectedBorderColor: MyTheme.accent,
         pageViewBuilder: (pageView) => pageView,
         labelGetter: DesktopTab.tablabelGetter,
@@ -252,12 +254,38 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
             ));
   }
 
+  /// Opens the dialog that starts a new connection in this window.
+  void _showNewConnectionDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => NewConnectionDialog(windowId: windowId()),
+    );
+  }
+
+  /// The button that starts a new connection, it is shown after the tabs.
+  Widget _buildAddConnectionButton() {
+    return InkWell(
+      onTap: _showNewConnectionDialog,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.add, size: 14),
+            const SizedBox(width: 4),
+            Text(translate('Add'),
+                style: const TextStyle(fontSize: 12, height: 1.0)),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// Moves the tab [key] into a window of its own.
   ///
   /// [place] is the place the tab was dropped at, it is null when the tab was
   /// not dropped at a place.
-  Future<void> _detachTabToNewWindow(String key, TabDropPlace? place) async {
-    final tabs = tabController.state.value.tabs;
+  Future<void> _detachTabToNewWindow(String key, TabDropPlace? place) async {    final tabs = tabController.state.value.tabs;
     final tab = tabs.firstWhereOrNull((tab) => tab.key == key);
     if (tab == null) {
       debugPrint('Failed to detach the tab $key: it is not in '
