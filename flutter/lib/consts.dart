@@ -86,6 +86,11 @@ const String kWindowEventDetachTab = "detach_tab";
 /// The `screen_retriever` plugin is registered in the main window of a multi
 /// window app only, the other windows have to ask for the position.
 const String kWindowEventGetCursorPos = "get_cursor_pos";
+/// Asks the main window for the peers that were connected to before.
+///
+/// The models of the peers live in the main window, the other windows have to
+/// ask for them.
+const String kWindowEventGetPeers = "get_peers";
 const String kWindowEventGetCachedSessionData = "get_cached_session_data";
 const String kWindowEventOpenMonitorSession = "open_monitor_session";
 

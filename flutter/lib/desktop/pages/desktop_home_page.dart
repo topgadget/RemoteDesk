@@ -838,6 +838,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           debugPrint('Failed to read the cursor position: $e');
           return '';
         }
+      } else if (call.method == kWindowEventGetPeers) {
+        // The models of the peers live in this window, the other windows ask
+        // for them.
+        if (gFFI.recentPeersModel.peers.isEmpty) {
+          bind.mainLoadRecentPeers();
+        }
+        final peers = <Map<String, dynamic>>[];
+        for (final peer in gFFI.recentPeersModel.peers) {
+          peers.add({
+            'id': peer.id,
+            'username': peer.username,
+            'hostname': peer.hostname,
+            'alias': peer.alias,
+            'password': peer.password,
+            'platform': peer.platform,
+            'online': peer.online,
+          });
+        }
+        return jsonEncode(peers);
       } else if (call.method == kWindowEventMoveTabToNewWindow ||
           call.method == kWindowEventDetachTab) {
         final args = call.arguments.split(',');

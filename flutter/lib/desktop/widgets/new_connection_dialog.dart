@@ -51,18 +51,13 @@ class NewConnectionDialog extends StatefulWidget {
 class _NewConnectionDialogState extends State<NewConnectionDialog> {
   final _idController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _allPeersLoader = AllPeersLoader();
+  List<Peer> _peers = [];
   bool _connecting = false;
   bool _showPeers = false;
 
   @override
   void initState() {
     super.initState();
-    _allPeersLoader.init((callback) {
-      if (mounted) {
-        setState(callback);
-      }
-    });
     _loadPeers();
     bind.mainGetLastRemoteId().then((id) {
       if (mounted && _idController.text.isEmpty) {
@@ -73,15 +68,28 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
 
   @override
   void dispose() {
-    _allPeersLoader.clear();
     _idController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   /// Loads the peers that were connected to before.
+  ///
+  /// The models of the peers live in the main window, this window has to ask
+  /// the main window for them.
   Future<void> _loadPeers() async {
-    await _allPeersLoader.getAllPeers();
+    try {
+      final result =
+          await DesktopMultiWindow.invokeMethod(kMainWindowId, kWindowEventGetPeers);
+      if (result is String && result.isNotEmpty) {
+        final peers = jsonDecode(result) as List;
+        _peers = peers
+            .map((peer) => Peer.fromJson(Map<String, dynamic>.from(peer)))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint('Failed to get the peers: $e');
+    }
     if (mounted) {
       setState(() {});
     }
@@ -133,7 +141,7 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
   /// The peers that were connected to before, the ones whose id, host name or
   /// alias matches [text].
   List<Peer> _peersOf(String text) {
-    return filterPeersByText(_allPeersLoader.peers, text);
+    return filterPeersByText(_peers, text);
   }
 
   /// The drop down of the peers that were connected to before.
