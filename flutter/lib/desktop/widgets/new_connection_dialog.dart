@@ -54,6 +54,9 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
   List<Peer> _peers = [];
   bool _connecting = false;
   bool _showPeers = false;
+  // The text the peers are filtered by, it is null until the id is typed, so
+  // that the drop down lists all the peers that were connected to before.
+  String? _filterText;
 
   @override
   void initState() {
@@ -139,9 +142,13 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
   }
 
   /// The peers that were connected to before, the ones whose id, host name or
-  /// alias matches [text].
+  /// alias matches the text that was typed.
   List<Peer> _peersOf(String text) {
-    return filterPeersByText(_peers, text);
+    final filter = _filterText;
+    if (filter == null) {
+      return _peers;
+    }
+    return filterPeersByText(_peers, filter);
   }
 
   /// The drop down of the peers that were connected to before.
@@ -168,6 +175,7 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
             onSelect: () {
               setState(() {
                 _showPeers = false;
+                _filterText = null;
                 _idController.text = peer.getId();
                 if (peer.password.isNotEmpty) {
                   _passwordController.text = peer.password;
@@ -219,6 +227,7 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
                   ),
                 ),
                 onChanged: (value) {
+                  _filterText = value;
                   setState(() {});
                 },
                 onSubmitted: (value) {
