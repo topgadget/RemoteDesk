@@ -51,10 +51,9 @@ class NewConnectionDialog extends StatefulWidget {
 class _NewConnectionDialogState extends State<NewConnectionDialog> {
   final _idController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _idFocusNode = FocusNode();
   final _allPeersLoader = AllPeersLoader();
-  Iterable<Peer> _autocompleteOpts = const [];
   bool _connecting = false;
+  bool _showPeers = false;
 
   @override
   void initState() {
@@ -64,6 +63,7 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
         setState(callback);
       }
     });
+    _loadPeers();
     bind.mainGetLastRemoteId().then((id) {
       if (mounted && _idController.text.isEmpty) {
         _idController.text = id;
@@ -76,8 +76,25 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
     _allPeersLoader.clear();
     _idController.dispose();
     _passwordController.dispose();
-    _idFocusNode.dispose();
     super.dispose();
+  }
+
+  /// Loads the peers that were connected to before.
+  Future<void> _loadPeers() async {
+    await _allPeersLoader.getAllPeers();
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// Shows or hides the drop down of the peers that were connected to before.
+  void _togglePeers() {
+    setState(() {
+      _showPeers = !_showPeers;
+    });
+    if (_showPeers) {
+      _loadPeers();
+    }
   }
 
   /// Starts the connection as a new tab of the window.
@@ -115,14 +132,54 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
 
   /// The peers that were connected to before, the ones whose id, host name or
   /// alias matches [text].
-  Iterable<Peer> _optionsOf(String text) {
-    final options = filterPeersByText(_allPeersLoader.peers, text);
-    _allPeersLoader.queryOnlines(options);
-    return options;
+  List<Peer> _peersOf(String text) {
+    return filterPeersByText(_allPeersLoader.peers, text);
+  }
+
+  /// The drop down of the peers that were connected to before.
+  Widget _buildPeers() {
+    final peers = _peersOf(_idController.text.trim());
+    if (peers.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
+        alignment: Alignment.center,
+        child: Text(translate('Empty'),
+            style: const TextStyle(fontSize: 12)),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220),
+      child: ListView.builder(
+        padding: EdgeInsets.zero,
+        shrinkWrap: true,
+        itemCount: peers.length,
+        itemBuilder: (context, index) {
+          final peer = peers[index];
+          return AutocompletePeerTile(
+            peer: peer,
+            onSelect: () {
+              setState(() {
+                _showPeers = false;
+                _idController.text = peer.getId();
+                if (peer.password.isNotEmpty) {
+                  _passwordController.text = peer.password;
+                }
+              });
+              // A peer that was connected to before keeps its password.
+              _connect(peer.getId(),
+                  password: peer.password.isNotEmpty
+                      ? peer.password
+                      : _passwordController.text);
+            },
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final borderColor = Theme.of(context).dividerColor;
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -135,91 +192,42 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
               Text(translate('New Connection'),
                   style: Get.textTheme.titleMedium),
               const SizedBox(height: 12),
-              RawAutocomplete<Peer>(
-                optionsBuilder: (TextEditingValue value) {
-                  _autocompleteOpts = _optionsOf(value.text.trim());
-                  return _autocompleteOpts;
-                },
-                focusNode: _idFocusNode,
-                textEditingController: _idController,
-                fieldViewBuilder: (
-                  BuildContext context,
-                  TextEditingController fieldTextEditingController,
-                  FocusNode fieldFocusNode,
-                  VoidCallback onFieldSubmitted,
-                ) {
-                  return TextField(
-                    controller: fieldTextEditingController,
-                    focusNode: fieldFocusNode,
-                    autofocus: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    maxLines: 1,
-                    decoration: InputDecoration(
-                      labelText: 'ID',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: const Icon(Icons.arrow_drop_down, size: 18),
+              TextField(
+                controller: _idController,
+                autofocus: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                maxLines: 1,
+                decoration: InputDecoration(
+                  labelText: 'ID',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showPeers ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                      size: 18,
                     ),
-                    onChanged: (value) {
-                      _idController.text = value;
-                    },
-                    onSubmitted: (_) {
-                      _connect(_idController.text.trim(),
-                          password: _passwordController.text);
-                    },
-                  );
+                    tooltip: translate('New Connection'),
+                    onPressed: _togglePeers,
+                  ),
+                ),
+                onChanged: (value) {
+                  setState(() {});
                 },
-                onSelected: (peer) {
-                  FocusScope.of(context).unfocus();
-                  // A peer that was connected to before keeps its password.
-                  _connect(peer.getId(),
-                      password: peer.password.isNotEmpty
-                          ? peer.password
-                          : _passwordController.text);
-                },
-                optionsViewBuilder: (BuildContext context,
-                    AutocompleteOnSelected<Peer> onSelected,
-                    Iterable<Peer> options) {
-                  final items = options.toList();
-                  final maxHeight = (items.length * 47.0).clamp(52.0, 220.0);
-                  return Align(
-                    alignment: Alignment.topLeft,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.3),
-                            blurRadius: 5,
-                            spreadRadius: 1,
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(5),
-                        child: Material(
-                          elevation: 4,
-                          child: ConstrainedBox(
-                            constraints:
-                                BoxConstraints(maxHeight: maxHeight, maxWidth: 428),
-                            child: ListView.builder(
-                              padding: EdgeInsets.zero,
-                              shrinkWrap: true,
-                              itemCount: items.length,
-                              itemBuilder: (context, index) {
-                                final peer = items[index];
-                                return AutocompletePeerTile(
-                                  peer: peer,
-                                  onSelect: () => onSelected(peer),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
+                onSubmitted: (value) {
+                  _connect(value.trim(), password: _passwordController.text);
                 },
               ),
+              if (_showPeers) ...[
+                const SizedBox(height: 6),
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: borderColor),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _buildPeers(),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 controller: _passwordController,
@@ -228,9 +236,8 @@ class _NewConnectionDialogState extends State<NewConnectionDialog> {
                   labelText: translate('Password'),
                   border: const OutlineInputBorder(),
                 ),
-                onSubmitted: (_) {
-                  _connect(_idController.text.trim(),
-                      password: _passwordController.text);
+                onSubmitted: (value) {
+                  _connect(_idController.text.trim(), password: value);
                 },
               ),
               const SizedBox(height: 16),
