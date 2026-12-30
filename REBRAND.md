@@ -1,5 +1,9 @@
 # Fork 改造记录（HDMP 自建远控）
 
+> **加新功能前先看 [`DEV-PITFALLS.md`](DEV-PITFALLS.md)** —— 那里记了这次踩过的坑
+> （多窗口 Flutter 的数据隔离、手势竞技场、字符串插值、ad-hoc 签名与 TCC、CI runner 排队等），
+> 以及发布脚本的用法。
+
 本仓库是 `rustdesk/rustdesk` 的 fork，用于部署一套**完全自控**的远程桌面基础设施。
 
 - 上游：<https://github.com/rustdesk/rustdesk>（AGPL-3.0）
