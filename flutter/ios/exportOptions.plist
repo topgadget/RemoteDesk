@@ -1,15 +1,23 @@
-<?xml version=”1.0" encoding=”UTF-8"?>
- <!DOCTYPE plist PUBLIC “-//Apple//DTD PLIST 1.0//EN” “http://www.apple.com/DTDs/PropertyList-1.0.dtd">
- <plist version=”1.0">
- <dict>
- <key>method</key>
- <string>app-store</string>
- <key>teamID</key>
- <string>HZF9JMC8YN</string>
- <key>provisioningProfiles</key>
- <dict>
- <key>com.carriez.flutterHbb</key>
- <string>rustdesk-ios-prod-app-store</string>
- </dict>
- </dict>
- </plist>
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<!--
+	 Free Apple Developer account (Personal Team) profile.
+
+	 "development" + "automatic" signs the app with a locally created
+	 "Apple Development" certificate and a 7-day provisioning profile, which
+	 is all a free account can produce. It is enough for installing on your
+	 own registered devices, and it is what the internal test round uses.
+
+	 When the account is upgraded to the paid Apple Developer Program, switch
+	 method to "app-store", set teamID to the paid team's ID and list the
+	 App Store profile under provisioningProfiles, keyed by the bundle id
+	 (com.hdmp.remotedesk).
+-->
+<key>method</key>
+<string>development</string>
+<key>signingStyle</key>
+<string>automatic</string>
+</dict>
+</plist>

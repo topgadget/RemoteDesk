@@ -2,9 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>aps-environment</key>
-	<string>development</string>
-	<key>com.apple.developer.networking.wifi-info</key>
-	<true/>
+	<!--
+	 Empty on purpose.
+
+	 "aps-environment" (push) and "com.apple.developer.networking.wifi-info" were
+	 upstream's. Push is not used by this app (the iOS build is a viewer only, it
+	 never has to announce an incoming connection), and the Wi-Fi information
+	 entitlement is not read anywhere in the codebase. Both would fail to sign
+	 against a free Apple Developer account (Personal Team), which supports neither.
+	 Keep this file in sync with CODE_SIGN_ENTITLEMENTS in project.pbxproj.
+	-->
 </dict>
 </plist>

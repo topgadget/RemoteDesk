@@ -19,6 +19,7 @@ Usage (from the repository root):
 
 Only Pillow is required.  Everything else is the standard library.
 """
+import json
 import os
 import struct
 
@@ -228,25 +229,33 @@ def scale_factor(size):
 
 
 
-def render_mark(size, margin=0.0, ss=4):
+def render_mark(size, margin=0.0, ss=4, square=False):
     """Render the full-colour app icon at `size` px.
 
     `margin` is the fraction of the canvas kept as transparent padding on
     every side; macOS app icons expect the artwork to occupy roughly the
     middle 80% of the canvas.
+
+    `square` drops the rounded tile and fills the whole canvas instead. iOS
+    masks the icon with its own rounded rectangle, so a pre-rounded tile
+    would show the background at the corners.
     """
     S = size * ss
-    m = int(round(S * margin))
+    m = 0 if square else int(round(S * margin))
     D = S - 2 * m
     k = D / float(CANVAS)
     out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
 
     # tile
-    tile = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(tile).rounded_rectangle(
-        [m, m, m + D - 1, m + D - 1], radius=int(TILE_RADIUS * k), fill=255)
     grad = vertical_gradient(S, hex_rgb(GRAD_TOP), hex_rgb(GRAD_BOTTOM))
-    out.paste(grad, (0, 0), tile)
+    if square:
+        out = Image.new("RGBA", (S, S), hex_rgb(GRAD_TOP) + (255,))
+        out.paste(grad, (0, 0))
+    else:
+        tile = Image.new("L", (S, S), 0)
+        ImageDraw.Draw(tile).rounded_rectangle(
+            [m, m, m + D - 1, m + D - 1], radius=int(TILE_RADIUS * k), fill=255)
+        out.paste(grad, (0, 0), tile)
 
     white = Image.new("L", (S, S), 0)
 
@@ -332,6 +341,29 @@ def _write(path, data=None, image=None, fmt=None, **kw):
     print("  %-54s %8d B" % (path, os.path.getsize(full)))
 
 
+def write_ios_appiconset():
+    """Regenerate the iOS app icon set.
+
+    The size list is read from the asset catalog's own Contents.json, so the
+    written files always match the slots Xcode expects.
+
+    Two iOS rules apply here and nowhere else: the artwork is a full-bleed
+    square (iOS applies its own rounded mask), and it is written as RGB
+    without an alpha channel (App Store validation rejects an icon that
+    still carries transparency).
+    """
+    base = "flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset"
+    with open(os.path.join(ROOT, base, "Contents.json"), "r", encoding="utf-8") as fh:
+        contents = json.load(fh)
+    for entry in contents["images"]:
+        name = entry["filename"]
+        side = float(entry["size"].split("x")[0])
+        scale = int(entry["scale"].rstrip("x"))
+        size = int(round(side * scale))
+        img = render_mark(size, square=True).convert("RGB")
+        _write(os.path.join(base, name), image=img, fmt="PNG")
+
+
 def svg_document():
     inner = rounded_rect_path(
         MON_X0 + MON_STROKE / 2.0, MON_Y0 + MON_STROKE / 2.0,
@@ -397,6 +429,9 @@ def main():
     svg = svg_document().encode("utf-8")
     _write("res/scalable.svg", data=svg)
     _write("flutter/assets/icon.svg", data=svg)
+
+    print("iOS app icon set:")
+    write_ios_appiconset()
 
     print("done")
 
