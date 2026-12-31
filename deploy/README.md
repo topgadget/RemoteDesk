@@ -1,5 +1,9 @@
 # 服务端部署说明
 
+> 客户端构建说明另见：
+> - Windows：`deploy/build-windows.md`（一键脚本 `deploy/build-windows.ps1`）
+> - iOS 控制端：`deploy/build-ios.md`（一键脚本 `deploy/build-ios.sh`）
+
 ## 目标
 
 在 `101.132.103.209`（华东2 上海，Ubuntu 24.04，2C2G）上部署 RustDesk 的 ID 服务器（hbbs）与中继服务器（hbbr），与同机已有的业务站点（Next.js + PM2 + nginx，`hdmp.cn`）共存。

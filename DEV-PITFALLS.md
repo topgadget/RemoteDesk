@@ -146,7 +146,50 @@ tab 栏是**可横向滚动的 ListView**：
 
 ---
 
-## 十一、待办 / 已知遗留
+## 十一、iOS 控制端（2026-12-31 起做第一阶段）
+
+完整说明见 `deploy/build-ios.md`。下面只记「从代码上看不出来」的坑。
+
+1. **免费 Apple 账号签不了两个 entitlement**。上游带的
+   `aps-environment`（推送）和 `com.apple.developer.networking.wifi-info`
+   在 Personal Team 下**签名直接失败**（报 entitlement 不被 profile 允许）。
+   两者代码里都没人用（iOS 是纯 Viewer，没有「有人连我」的场景；Wi-Fi 那个
+   全仓库 grep 不到），已从 `Runner.entitlements` 清空。
+2. **`NSLocalNetworkUsageDescription` 缺了 = 局域网直连全废**。iOS 14+ 连局域网
+   内的电脑必须有这条声明 + 用户授权，没有就弹窗阻断，**只剩中继能用**
+   （表现为延迟高，很容易误判成服务器问题）。
+3. **URL scheme 是从 `APP_NAME` 算出来的**，不是随便填的：
+   `src/common.rs` 的 `get_uri_prefix()` = `APP_NAME.to_lowercase()` + `://`，
+   而 `APP_NAME = "RemoteDesk"` → 实际是 `remotedesk://`。
+   上游留在 `Info.plist` 里的是 `rustdesk://`，**本来就对不上**（已改）。
+4. **iOS 的图标要全出血 + 无 alpha 通道**。iOS 自己加圆角遮罩，所以图标
+   **不能**预先烘焙圆角（会变成「圆角里套圆角」，四角露白），
+   且 App Store 校验不接受带 alpha 的图标。
+   `res/gen_remotedesk_icons.py` 现在会一并产出 iOS 的 appiconset
+   （尺寸从 asset catalog 的 `Contents.json` 读，不会和 Xcode 的槽位脱节）。
+5. **bridge codegen 的产物是 gitignore 的**，新克隆的机器上
+   `src/bridge_generated.rs` 根本不存在 → `src/lib.rs` 找不到模块，编译直接失败。
+   必须先生成一次（版本严格锁 1.80.1，版本不一致是**运行期随机崩溃**，
+   不是编译期报错）。
+6. **`liblibrustdesk.a` 的路径写死在 `project.pbxproj`**（三处
+   `LIBRARY_SEARCH_PATHS` 都指向 `../../target/aarch64-apple-ios/release/`）。
+   改 cargo 的输出目录 = 直接断链。
+7. **免费账号 7 天过期**，profiling profile 到期后 App 闪退，重新 Run 一次续签。
+   内测轮次要把这件事排进日程。
+8. **模拟器要另外装 `x86_64-apple-ios`，而且不能带 `hwcodec`**——
+   `flutter/ios_x64.sh` 本来就是不带 `hwcodec` 的（模拟器没有硬解）。
+9. **iOS 做不到被控端**：系统不允许截其他 App 的画面，也不允许全局输入注入。
+   Android 那边（`MainService` + `InputService` 无障碍）才有被控端。
+10. **vcpkg 的 triplet 对 iOS 是 `arm64-ios`**，这个名字不是随便挑的：
+    `libs/scrap/build.rs` 的 `link_vcpkg()` 对 iOS 拼的是
+    `format!("{}-{}", target_arch, target_os)` = `arm64-ios`，
+    拼错就找不到头文件，bindgen 直接失败。
+    另外 `find_package()` 找不到 `VCPKG_ROOT` 会退到 Homebrew，
+    而 Homebrew 那条路对 iOS 直接 `panic!` → **`VCPKG_ROOT` 必须 export**。
+
+---
+
+## 十二、待办 / 已知遗留
 
 - **macOS 采集尺寸被拒**的假设还没在真机上证实（1.5.7 加了降级重试兜底）。
   在那台 16" mac（macOS 15.8）上装 1.5.7 验证一次；有画面就说明假设成立。
@@ -155,3 +198,13 @@ tab 栏是**可横向滚动的 ListView**：
   我们**没搬**（要改 5 个文件、250 行，本机编不了，风险高）。
 - MSI 的 Manufacturer 还是上游的 "Purslane Tech Pte. Ltd."。
 - `hbb_common` 是 submodule，客户端专属代码应放 `libs/base`。
+- **iOS 端 UI 文案仍是上游 "RustDesk"**（`src/lang/*.rs` 整体没换）。
+  内测可见的几处：`connecting_status`、`powered_by_me`、`RustDesk storage`、
+  `About RustDesk`。换文案要同时动 `en.rs` / `cn.rs` 的**值**（key 不动，
+  Dart 侧调用点就不用改），且 `it.rs` 由译者维护、不能动。
+- **Android 图标还是上游的蓝色 swirl**（`flutter/android/app/src/main/res/mipmap-*`）。
+  iOS 已经在 `res/gen_remotedesk_icons.py` 里补了 appiconset 的产出，
+  Android 的自适应图标（`ic_launcher` / `ic_launcher_foreground` / `ic_launcher_round`）
+  还没做，属于第二阶段。
+- **iOS 上 `hwcodec` 是否真的走 VideoToolbox 硬解未实测**，
+  没走就是软解，1080p 远控会明显掉帧。真机上连续遥控 5 分钟看帧率与温度。
